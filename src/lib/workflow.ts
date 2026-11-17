@@ -900,6 +900,11 @@ function decidirStatusPosNivel1(exigeNivel2: boolean, pulaNivel2: boolean): Reso
   return { status: StatusSolicitacao.AGUARDANDO_NIVEL2, evento: "aguardando_nivel2" };
 }
 
+async function ehDiretorDeAlgumDepartamento(usuarioId: string): Promise<boolean> {
+  const total = await getDb().departamento.count({ where: { diretorId: usuarioId } });
+  return total > 0;
+}
+
 // Applies the auto-approval rule a fresh submission could land on. Se o
 // solicitante é o responsável do departamento (pulaNivel1), ele não tem
 // como aprovar a própria solicitação — e, diferente de um solicitante
@@ -907,9 +912,9 @@ function decidirStatusPosNivel1(exigeNivel2: boolean, pulaNivel2: boolean): Reso
 // alçada. Por isso, nesse caso, a aprovação do diretor é sempre exigida,
 // independente do valor cair numa faixa que dispensaria nível 2 para
 // qualquer outro solicitante — a alçada só continua decidindo o caminho
-// normal (ENVIADO) quando o solicitante não é o responsável. A única
-// exceção é quando o solicitante também é o diretor do departamento: aí não
-// sobra ninguém para aprovar, e a solicitação é aprovada automaticamente.
+// normal (ENVIADO) quando o solicitante não é o responsável. Solicitante que
+// é diretor (de qualquer departamento) é aprovado automaticamente — ver a
+// regra de diretor dentro da função.
 async function resolverEstadoInicial(solicitacao: {
   solicitanteId: string;
   valor: Prisma.Decimal;
@@ -937,6 +942,21 @@ async function resolverEstadoInicial(solicitacao: {
     };
   }
 
+  // Diretores (quem é diretor de pelo menos um departamento) não passam por
+  // aprovação em nenhum departamento: a empresa decidiu que a solicitação de
+  // um diretor segue direto para compra ou pagamento. Sem essa regra, os
+  // diretores acabavam aprovando um ao outro (ex.: Diretoria tem um diretor
+  // como responsável e o outro como diretor). Vale para qualquer diretor
+  // cadastrado em /admin/departamentos, sem marcação por pessoa. Também não
+  // checa a alçada: o valor não decide nada para um diretor.
+  if (await ehDiretorDeAlgumDepartamento(solicitacao.solicitanteId)) {
+    return {
+      status: StatusSolicitacao.APROVADO,
+      evento: "aprovado",
+      detalhe: "Aprovação dispensada — solicitante é diretor.",
+    };
+  }
+
   const pulaNivel1 = solicitacao.solicitanteId === solicitacao.departamento.responsavelId;
   if (!pulaNivel1) {
     // A decisão de nível 2 só é tomada quando o nível 1 aprova, mas o valor
@@ -952,17 +972,9 @@ async function resolverEstadoInicial(solicitacao: {
   // o valor, mesmo que o resultado não decida mais o caminho abaixo.
   await resolverExigeNivel2(solicitacao.valor);
 
-  const pulaNivel2 = solicitacao.solicitanteId === solicitacao.departamento.diretorId;
-  if (pulaNivel2) {
-    return {
-      status: StatusSolicitacao.APROVADO,
-      evento: "aprovado",
-      detalhe:
-        "Aprovação de nível 1 e de nível 2 puladas automaticamente (solicitante " +
-        "é responsável e diretor do departamento).",
-    };
-  }
-
+  // O caso "responsável e diretor do mesmo departamento" não precisa de
+  // tratamento aqui: quem é diretor já saiu aprovado pela regra de diretor
+  // acima.
   return {
     status: StatusSolicitacao.AGUARDANDO_NIVEL2,
     evento: "aguardando_nivel2",

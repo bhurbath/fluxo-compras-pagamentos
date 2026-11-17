@@ -807,6 +807,87 @@ describe("workflow: enviarSolicitacao", () => {
     expect(enviada.status).toBe("APROVADO");
   });
 
+  // Caso real: Diretoria tem um diretor como responsável e o outro como
+  // diretor, e LCQ tem o segundo diretor como responsável e o primeiro como
+  // diretor — sem a regra, um diretor aprovava o que o outro abria.
+  it("aprova na hora quando o solicitante é diretor de outro departamento e responsável deste", async () => {
+    const diretorA = await criarUsuario("dir-a");
+    const diretorB = await criarUsuario("dir-b");
+    await criarDepartamento("outro-dir", { diretorId: diretorA.id });
+    const diretoria = await criarDepartamento("diretoria", {
+      responsavelId: diretorA.id,
+      diretorId: diretorB.id,
+    });
+    const tipo = await criarTipoCompra("Mercado Livre");
+    const campos = await criarCamposObrigatorios();
+    await criarFaixa("0", "1000", false);
+    await criarFaixa("1000.01", null, true);
+    const rascunho = await criarSolicitacao({
+      solicitanteId: diretorA.id,
+      departamentoId: diretoria.id,
+      tipoCompraId: tipo.id,
+      descricao: "Compra da diretoria",
+      valor: "5000",
+      ...campos,
+    });
+    const enviarSpy = vi.spyOn(fake, "send");
+    enviarSpy.mockClear();
+
+    const enviada = await enviarSolicitacao(rascunho.id);
+
+    expect(enviada.status).not.toBe("ENVIADO");
+    expect(enviada.status).not.toBe("AGUARDANDO_NIVEL2");
+    const destinatarios = enviarSpy.mock.calls.map(([m]) => m.to);
+    expect(destinatarios).not.toContain(diretorB.email);
+    const historico = await testDb.solicitacaoHistorico.findMany({
+      where: { solicitacaoId: rascunho.id },
+    });
+    expect(historico.map((h) => h.detalhe)).toContain(
+      "Aprovação dispensada — solicitante é diretor."
+    );
+  });
+
+  it("aprova na hora quando o solicitante é diretor, mesmo num departamento em que não é responsável nem diretor", async () => {
+    const diretor = await criarUsuario("dir-c");
+    await criarDepartamento("dir-c-depto", { diretorId: diretor.id });
+    const departamento = await criarDepartamento("alheio");
+    const tipo = await criarTipoCompra("Mercado Livre");
+    const campos = await criarCamposObrigatorios();
+    await criarFaixa("0", "1000", false);
+    const rascunho = await criarSolicitacao({
+      solicitanteId: diretor.id,
+      departamentoId: departamento.id,
+      tipoCompraId: tipo.id,
+      descricao: "Compra",
+      valor: "500",
+      ...campos,
+    });
+
+    const enviada = await enviarSolicitacao(rascunho.id);
+
+    expect(["ENVIADO", "AGUARDANDO_NIVEL2"]).not.toContain(enviada.status);
+  });
+
+  it("diretor não depende de faixa de alçada cobrindo o valor", async () => {
+    const diretor = await criarUsuario("dir-d");
+    const departamento = await criarDepartamento("dir-d-depto", { diretorId: diretor.id });
+    const tipo = await criarTipoCompra("Mercado Livre");
+    const campos = await criarCamposObrigatorios();
+    // Nenhuma faixa cadastrada.
+    const rascunho = await criarSolicitacao({
+      solicitanteId: diretor.id,
+      departamentoId: departamento.id,
+      tipoCompraId: tipo.id,
+      descricao: "Compra",
+      valor: "5000",
+      ...campos,
+    });
+
+    const enviada = await enviarSolicitacao(rascunho.id);
+
+    expect(["ENVIADO", "AGUARDANDO_NIVEL2"]).not.toContain(enviada.status);
+  });
+
   it("lança erro se nenhuma faixa de alçada cobre o valor", async () => {
     const responsavel = await criarUsuario("resp");
     const departamento = await criarDepartamento("mkt", { responsavelId: responsavel.id });
@@ -1017,13 +1098,17 @@ describe("workflow: aprovarNivel1", () => {
   });
 
   it("pula nível 2 e vai direto para APROVADO quando o solicitante é o diretor do departamento", async () => {
-    const diretor = await criarUsuario("dir-a3");
+    // Diretor nunca chega a ENVIADO pelo envio (é aprovado na hora); esse
+    // caminho só acontece se a pessoa virou diretora depois de enviar.
     await criarFaixa("0", "1000", false);
     await criarFaixa("1000.01", null, true);
-    const { solicitacao, departamento } = await criarSolicitacaoEnviada("a3", {
-      diretorId: diretor.id,
-      solicitanteId: diretor.id,
+    const { solicitacao, departamento, solicitante } = await criarSolicitacaoEnviada("a3", {
       valor: "5000",
+    });
+    expect(solicitacao.status).toBe("ENVIADO");
+    await testDb.departamento.update({
+      where: { id: departamento.id },
+      data: { diretorId: solicitante.id },
     });
 
     const aprovada = await aprovarNivel1(solicitacao.id, departamento.responsavelId);
