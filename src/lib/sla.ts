@@ -310,6 +310,9 @@ export type LinhaMensal = {
   porMes: Record<string, EstatisticasSla>;
   // Todos os meses juntos — não uma média das médias mensais.
   acumulado: EstatisticasSla;
+  // Por mês, de janeiro do mesmo ano até ele (inclusive), com todas as
+  // amostras juntas — também não uma média das médias mensais.
+  acumuladoNoAnoPorMes: Record<string, EstatisticasSla>;
 };
 
 export type TabelaMensal = { meses: string[]; linhas: LinhaMensal[] };
@@ -343,6 +346,15 @@ function montarTabelaMensal(amostras: Amostra[], rotuloTotal?: string): TabelaMe
       meses.map((mes) => [mes, estatisticas(grupo.porMes.get(mes) ?? [])])
     ),
     acumulado: estatisticas(grupo.todas),
+    acumuladoNoAnoPorMes: Object.fromEntries(
+      meses.map((mes) => {
+        const ano = mes.slice(0, 4);
+        const doAnoAteOMes = Array.from(grupo.porMes.entries())
+          .filter(([outroMes]) => outroMes.startsWith(ano) && outroMes <= mes)
+          .flatMap(([, valores]) => valores);
+        return [mes, estatisticas(doAnoAteOMes)];
+      })
+    ),
   }));
   linhas.sort((a, b) => {
     if (a.chave === CHAVE_TOTAL) return -1;

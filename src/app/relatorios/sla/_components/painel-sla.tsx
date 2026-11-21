@@ -71,16 +71,22 @@ function CardEstatistica({ titulo, stats, nota }: { titulo: string; stats: Estat
 // Meses nas colunas, uma linha por tipo/gestor, e a coluna "Acumulado" (todos
 // os meses juntos) no fim. Cada célula é a média do mês e, ao lado, o número
 // de amostras que ela resume.
+//
+// comAcumuladoNoAno: em vez da coluna "Acumulado", cada linha vira duas — o
+// SLA do mês e o acumulado do ano até aquele mês (janeiro até ele, todas as
+// amostras juntas). O acumulado do ano no último mês já é o "Acumulado".
 function TabelaMensalAcumulada({
   titulo,
   descricao,
   rotuloPrimeiraColuna,
   tabela,
+  comAcumuladoNoAno = false,
 }: {
   titulo: string;
   descricao: string;
   rotuloPrimeiraColuna: string;
   tabela: TabelaMensal;
+  comAcumuladoNoAno?: boolean;
 }) {
   const celula = (stats: EstatisticasSla) =>
     stats.contagem === 0 ? (
@@ -108,11 +114,42 @@ function TabelaMensalAcumulada({
                     {rotuloMes(mes)}
                   </th>
                 ))}
-                <th>Acumulado</th>
+                {!comAcumuladoNoAno && <th>Acumulado</th>}
               </tr>
             </thead>
             <tbody>
-              {tabela.linhas.map((linha) => (
+              {comAcumuladoNoAno &&
+                tabela.linhas.flatMap((linha) => {
+                  // Com uma linha só (ex.: Registro Financeiro), o rótulo dela
+                  // já está no título — basta "SLA mensal"/"Acumulado no ano".
+                  const prefixo = tabela.linhas.length > 1 ? `${linha.rotulo} — ` : "";
+                  return [
+                    { chave: `${linha.chave}-mes`, rotulo: `${prefixo}SLA mensal`, porMes: linha.porMes, destaque: false },
+                    {
+                      chave: `${linha.chave}-ano`,
+                      rotulo: `${prefixo}Acumulado no ano`,
+                      porMes: linha.acumuladoNoAnoPorMes,
+                      destaque: true,
+                    },
+                  ];
+                }).map((linha) => (
+                  <tr key={linha.chave}>
+                    <td style={{ fontWeight: linha.destaque ? 600 : undefined }}>{linha.rotulo}</td>
+                    {tabela.meses.map((mes) => (
+                      <td
+                        key={mes}
+                        style={{
+                          fontVariantNumeric: "tabular-nums",
+                          whiteSpace: "nowrap",
+                          fontWeight: linha.destaque ? 600 : undefined,
+                        }}
+                      >
+                        {celula(linha.porMes[mes])}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              {!comAcumuladoNoAno && tabela.linhas.map((linha) => (
                 <tr key={linha.chave}>
                   <td style={{ fontWeight: linha.chave === "__total__" ? 600 : undefined }}>
                     {linha.rotulo}
@@ -226,9 +263,10 @@ export function PainelSla({
       />
       <TabelaMensalAcumulada
         titulo="SLA Registro Financeiro"
-        descricao="De Aguardando pagamento até Aguardando comprovante (nos tipos que não exigem comprovante, até Pago). Recusas de pagamento não entram. O mês é o do registro."
-        rotuloPrimeiraColuna="Etapa"
+        descricao="De Aguardando pagamento até Aguardando comprovante (nos tipos que não exigem comprovante, até Pago). Recusas de pagamento não entram. O mês é o do registro. O acumulado no ano junta todos os registros de janeiro até o mês da coluna."
+        rotuloPrimeiraColuna="Indicador"
         tabela={mensal.registroFinanceiro}
+        comAcumuladoNoAno
       />
 
       <h2 className="section-title" style={{ marginTop: "1.5rem" }}>

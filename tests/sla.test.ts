@@ -300,6 +300,30 @@ describe("construirRelatorioMensal", () => {
     expect(linha.porMes["2026-02"].contagem).toBe(2);
     expect(linha.porMes["2026-02"].mediaHoras).toBeCloseTo(2.5 * 24);
   });
+
+  it("acumula no ano até cada mês, juntando as amostras e recomeçando em janeiro", () => {
+    const registro = (inicio: string, fim: string) => ({
+      criadoEm: dia(inicio),
+      tipoCompra: { nome: "Padrão" },
+      historico: [ev("enviado_para_pagamento", inicio), ev("aguardando_comprovante", fim, ana)],
+    });
+    const { registroFinanceiro: tabela } = construirRelatorioMensal([
+      registro("2025-12-01", "2025-12-11"), // 10 dias, ano anterior
+      registro("2026-01-10", "2026-01-12"), // 2 dias
+      registro("2026-02-01", "2026-02-05"), // 4 dias
+      registro("2026-02-10", "2026-02-16"), // 6 dias
+    ]);
+
+    const linha = tabela.linhas[0];
+    expect(tabela.meses).toEqual(["2025-12", "2026-01", "2026-02"]);
+    expect(linha.acumuladoNoAnoPorMes["2025-12"].mediaHoras).toBeCloseTo(10 * 24);
+    // Janeiro não carrega dezembro do ano anterior.
+    expect(linha.acumuladoNoAnoPorMes["2026-01"].contagem).toBe(1);
+    expect(linha.acumuladoNoAnoPorMes["2026-01"].mediaHoras).toBeCloseTo(2 * 24);
+    // (2 + 4 + 6) / 3 = 4 dias — média das amostras, não das médias mensais (3,5).
+    expect(linha.acumuladoNoAnoPorMes["2026-02"].contagem).toBe(3);
+    expect(linha.acumuladoNoAnoPorMes["2026-02"].mediaHoras).toBeCloseTo(4 * 24);
+  });
 });
 
 describe("donoAtual", () => {
