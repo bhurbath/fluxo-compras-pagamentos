@@ -24,5 +24,32 @@ export function toFriendlyError(error: unknown): Error {
         return new Error("Um dos valores informados é grande ou pequeno demais.");
     }
   }
-  return error instanceof Error ? error : new Error("Erro inesperado.");
+  // Qualquer outro erro do Prisma (código não mapeado acima, erro de
+  // validação da consulta, falha de conexão…) traz uma mensagem técnica de
+  // vários KB, com a consulta inteira. Ela não diz nada útil a quem usa o
+  // sistema e, colocada na URL por redirectComErro, estourava o limite de
+  // tamanho do cabeçalho — a pessoa via só "Ocorreu um erro inesperado.".
+  // Registra o erro real no log do servidor (Vercel > Logs) e mostra uma
+  // mensagem curta.
+  if (
+    error instanceof Prisma.PrismaClientKnownRequestError ||
+    error instanceof Prisma.PrismaClientValidationError ||
+    error instanceof Prisma.PrismaClientUnknownRequestError ||
+    error instanceof Prisma.PrismaClientInitializationError ||
+    error instanceof Prisma.PrismaClientRustPanicError
+  ) {
+    console.error("[toFriendlyError] erro do banco não mapeado:", error);
+    return new Error(
+      "Não foi possível salvar por um erro no banco de dados. Confira os campos e tente de novo; " +
+        "se continuar, avise o Financeiro."
+    );
+  }
+  if (error instanceof Error) {
+    // Erros nossos (validação/regra de negócio) já são curtos; os demais
+    // ficam registrados para diagnóstico.
+    console.error("[toFriendlyError]", error);
+    return error;
+  }
+  console.error("[toFriendlyError] valor lançado não é um Error:", error);
+  return new Error("Erro inesperado.");
 }

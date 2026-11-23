@@ -10,8 +10,17 @@ import { redirect } from "next/navigation";
  * it in the redirect URL sidesteps that redaction entirely, since it never
  * goes through the thrown-error channel.
  */
+// Limite da mensagem na URL: as nossas têm bem menos que isso; uma mensagem
+// técnica longa (ex.: erro do banco, vários KB) estourava o tamanho máximo
+// de cabeçalho no redirect e virava a tela genérica de erro.
+const TAMANHO_MAXIMO_MENSAGEM = 500;
+
 export function redirectComErro(path: string, error: unknown): never {
-  const message = error instanceof Error ? error.message : "Erro inesperado.";
+  const completa = error instanceof Error ? error.message : "Erro inesperado.";
+  const message =
+    completa.length > TAMANHO_MAXIMO_MENSAGEM
+      ? `${completa.slice(0, TAMANHO_MAXIMO_MENSAGEM)}…`
+      : completa;
   redirect(`${path}?erro=${encodeURIComponent(message)}`);
 }
 
@@ -52,7 +61,15 @@ export async function preservarFormulario(formData: FormData): Promise<void> {
     }
   }
   const cookieStore = await cookies();
-  cookieStore.set(COOKIE_FORMULARIO_PRESERVADO, JSON.stringify(valores), {
+  // Base64url, não o JSON cru: o Next relê o Set-Cookie de uma Server
+  // Action que redireciona e decodifica o valor DUAS vezes
+  // (@edge-runtime/cookies, parseSetCookie). Qualquer "%" digitado no
+  // formulário (ex.: "adiantamento de 50%") sobrevivia à primeira e quebrava
+  // a segunda com "URIError: URI malformed" — a pessoa via só "Ocorreu um
+  // erro inesperado." no lugar da mensagem de validação. Base64url só tem
+  // [A-Za-z0-9_-], nada que decodeURIComponent interprete.
+  const codificado = Buffer.from(JSON.stringify(valores), "utf8").toString("base64url");
+  cookieStore.set(COOKIE_FORMULARIO_PRESERVADO, codificado, {
     maxAge: 120,
     httpOnly: true,
     sameSite: "lax",
@@ -74,7 +91,7 @@ export async function lerFormularioPreservado(): Promise<Record<string, string> 
     return undefined;
   }
   try {
-    return JSON.parse(bruto) as Record<string, string>;
+    return JSON.parse(Buffer.from(bruto, "base64url").toString("utf8")) as Record<string, string>;
   } catch {
     return undefined;
   }
