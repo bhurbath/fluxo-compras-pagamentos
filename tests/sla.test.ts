@@ -269,25 +269,25 @@ describe("construirRelatorioMensal", () => {
         criadoEm: dia("2026-01-01"),
         tipoCompra: { nome: "Padrão" },
         historico: [
-          ev("enviado_para_pagamento", "2026-01-10"),
-          ev("aguardando_comprovante", "2026-01-12", ana), // 2 dias
+          ev("enviado_para_pagamento", "2026-01-12"), // segunda
+          ev("aguardando_comprovante", "2026-01-14", ana), // 2 dias úteis
         ],
       },
       {
         // Tipo sem comprovante: registrar já leva a Pago.
         criadoEm: dia("2026-01-01"),
         tipoCompra: { nome: "Despesa de Pessoal" },
-        historico: [ev("enviado_para_pagamento", "2026-02-01"), ev("pago", "2026-02-05", ana)], // 4 dias
+        historico: [ev("enviado_para_pagamento", "2026-02-02"), ev("pago", "2026-02-06", ana)], // 4 dias úteis
       },
       {
         // Recusa, depois registro: só o registro (1 dia) entra.
         criadoEm: dia("2026-01-01"),
         tipoCompra: { nome: "Padrão" },
         historico: [
-          ev("enviado_para_pagamento", "2026-02-10"),
-          ev("pagamento_recusado", "2026-02-18", ana),
-          ev("reenviado_para_pagamento", "2026-02-19"),
-          ev("aguardando_comprovante", "2026-02-20", ana),
+          ev("enviado_para_pagamento", "2026-02-09"),
+          ev("pagamento_recusado", "2026-02-11", ana),
+          ev("reenviado_para_pagamento", "2026-02-12"),
+          ev("aguardando_comprovante", "2026-02-13", ana),
         ],
       },
     ]);
@@ -308,21 +308,38 @@ describe("construirRelatorioMensal", () => {
       historico: [ev("enviado_para_pagamento", inicio), ev("aguardando_comprovante", fim, ana)],
     });
     const { registroFinanceiro: tabela } = construirRelatorioMensal([
-      registro("2025-12-01", "2025-12-11"), // 10 dias, ano anterior
-      registro("2026-01-10", "2026-01-12"), // 2 dias
-      registro("2026-02-01", "2026-02-05"), // 4 dias
-      registro("2026-02-10", "2026-02-16"), // 6 dias
+      registro("2025-12-01", "2025-12-05"), // 4 dias úteis, ano anterior
+      registro("2026-01-12", "2026-01-14"), // 2 dias úteis
+      registro("2026-02-02", "2026-02-06"), // 4 dias úteis
+      registro("2026-02-18", "2026-02-26"), // 6 dias úteis (8 corridos, com um fim de semana)
     ]);
 
     const linha = tabela.linhas[0];
     expect(tabela.meses).toEqual(["2025-12", "2026-01", "2026-02"]);
-    expect(linha.acumuladoNoAnoPorMes["2025-12"].mediaHoras).toBeCloseTo(10 * 24);
+    expect(linha.acumuladoNoAnoPorMes["2025-12"].mediaHoras).toBeCloseTo(4 * 24);
     // Janeiro não carrega dezembro do ano anterior.
     expect(linha.acumuladoNoAnoPorMes["2026-01"].contagem).toBe(1);
     expect(linha.acumuladoNoAnoPorMes["2026-01"].mediaHoras).toBeCloseTo(2 * 24);
     // (2 + 4 + 6) / 3 = 4 dias — média das amostras, não das médias mensais (3,5).
     expect(linha.acumuladoNoAnoPorMes["2026-02"].contagem).toBe(3);
     expect(linha.acumuladoNoAnoPorMes["2026-02"].mediaHoras).toBeCloseTo(4 * 24);
+  });
+
+  it("no registro do Financeiro, não conta sábado, domingo nem feriado", () => {
+    const instante = (iso: string) => new Date(iso);
+    const { registroFinanceiro: tabela } = construirRelatorioMensal([
+      {
+        // Sexta 17h (Brasília) até segunda 9h: 7h + 9h = 16h.
+        criadoEm: instante("2026-03-06T20:00:00.000Z"),
+        tipoCompra: { nome: "Padrão" },
+        historico: [
+          { evento: "enviado_para_pagamento", criadoEm: instante("2026-03-06T20:00:00.000Z") },
+          { evento: "aguardando_comprovante", criadoEm: instante("2026-03-09T12:00:00.000Z"), ator: ana },
+        ],
+      },
+    ]);
+
+    expect(tabela.linhas[0].acumulado.mediaHoras).toBeCloseTo(16);
   });
 });
 

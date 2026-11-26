@@ -263,7 +263,7 @@ export function PainelSla({
       />
       <TabelaMensalAcumulada
         titulo="SLA Registro Financeiro"
-        descricao="De Aguardando pagamento até Aguardando comprovante (nos tipos que não exigem comprovante, até Pago). Recusas de pagamento não entram. O mês é o do registro. O acumulado no ano junta todos os registros de janeiro até o mês da coluna."
+        descricao="De Aguardando pagamento até Aguardando comprovante (nos tipos que não exigem comprovante, até Pago). Conta só dias úteis: sábados, domingos e feriados nacionais (incluindo Carnaval) não entram no tempo. Recusas de pagamento não entram. O mês é o do registro. O acumulado no ano junta todos os registros de janeiro até o mês da coluna."
         rotuloPrimeiraColuna="Indicador"
         tabela={mensal.registroFinanceiro}
         comAcumuladoNoAno

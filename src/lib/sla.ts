@@ -1,4 +1,5 @@
 import { StatusSolicitacao } from "@prisma/client";
+import { msUteisEntre } from "@/lib/dias-uteis";
 
 // Cálculo de SLA por trecho do fluxo — nenhuma consulta ao banco aqui de
 // propósito, só a lógica de "quanto tempo cada evento do histórico ficou
@@ -90,6 +91,7 @@ export type EventoHistoricoSla = { evento: string; criadoEm: Date; ator?: AtorSl
 // ocorreu, usada para atribuir o trecho a um mês.
 export type IntervaloSla = {
   categoria: CategoriaSla;
+  inicio: Date;
   fim: Date;
   ms: number;
   eventoFim: string;
@@ -106,6 +108,7 @@ export function extrairIntervalos(historico: EventoHistoricoSla[]): IntervaloSla
     if (ms < 0) continue; // defensivo — nunca deveria acontecer com criadoEm ascendente
     intervalos.push({
       categoria,
+      inicio: historico[i].criadoEm,
       fim: proximo.criadoEm,
       ms,
       eventoFim: proximo.evento,
@@ -379,7 +382,8 @@ export type RelatorioMensal = {
   aprovacaoPorGestor: TabelaMensal;
   // De "aguardando pagamento" até "aguardando comprovante" (ou até "pago",
   // nos tipos que não exigem comprovante); o mês é o do registro. Recusas
-  // de pagamento ficam de fora — não são um registro.
+  // de pagamento ficam de fora — não são um registro. Conta só o tempo em
+  // dias úteis (sem sábados, domingos e feriados — ver msUteisEntre).
   registroFinanceiro: TabelaMensal;
 };
 
@@ -424,11 +428,14 @@ export function construirRelatorioMensal(
         intervalo.categoria === "financeiroRegistrarPagamento" &&
         EVENTOS_REGISTRO_PAGAMENTO.includes(intervalo.eventoFim)
       ) {
+        // Só aqui o tempo é em dias úteis: o Financeiro não trabalha em
+        // sábados, domingos e feriados, então um pagamento chegado na sexta
+        // à tarde não deve "custar" o fim de semana (ver msUteisEntre).
         registro.push({
           chave: "registro",
           rotulo: "Registro Financeiro",
           mes,
-          ms: intervalo.ms,
+          ms: msUteisEntre(intervalo.inicio, intervalo.fim),
         });
       }
     }
