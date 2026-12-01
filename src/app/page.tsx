@@ -173,6 +173,14 @@ export default async function Home() {
                 )}
               </nav>
 
+              <Link
+                href="/ajuda"
+                className="link"
+                style={{ display: "inline-block", marginTop: "1.5rem", fontSize: "0.9rem" }}
+              >
+                Ajuda: manual do sistema
+              </Link>
+
               <form
                 action={async () => {
                   "use server";
