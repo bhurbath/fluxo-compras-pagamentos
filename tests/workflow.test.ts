@@ -2836,6 +2836,85 @@ describe("workflow: recusarPagamento", () => {
   });
 });
 
+describe("workflow: compra no cartão de crédito paga por adiantamento", () => {
+  let fake: FakeEmailSender;
+
+  beforeEach(async () => {
+    await resetDb();
+    fake = new FakeEmailSender();
+    setEmailSender(fake);
+  });
+
+  async function montarCenario(sufixo: string) {
+    await criarFaixa("0", null, false);
+    const departamento = await criarDepartamento(sufixo);
+    const tipo = await criarTipoCompra(`Cartão ${sufixo}`, { exigePrevisaoChegada: true });
+    const comprador = await criarUsuario(`comp-${sufixo}`);
+    await criarEntradaMatriz(departamento.id, tipo.id, comprador.id);
+    const solicitante = await criarUsuario(`sol-${sufixo}`);
+    const campos = await criarCamposObrigatorios(sufixo);
+    const base = {
+      solicitanteId: solicitante.id,
+      departamentoId: departamento.id,
+      tipoCompraId: tipo.id,
+      descricao: "Compra no cartão por adiantamento",
+      valor: "300",
+      ...campos,
+      formaPagamento: "ADIANTAMENTO" as const,
+    };
+    return { departamento, comprador, solicitante, base };
+  }
+
+  // A nota fiscal ainda não existe num adiantamento: "sem compra" (que exige
+  // a documentação já na criação e pula o comprador) não pode ser usado.
+  it("recusa \"sem compra\"", async () => {
+    const { base } = await montarCenario("ca1");
+
+    await expect(
+      criarSolicitacao({
+        ...base,
+        semCompra: true,
+        notaFiscalUrls: ["ca1/nota.pdf"],
+        metodoPagamento: "CARTAO_CREDITO",
+        dadosPagamento: "Cartão corporativo",
+        fornecedorDocumento: "12.345.678/0001-99",
+      })
+    ).rejects.toThrow(/Adiantamento não pode ser "sem compra"/);
+  });
+
+  it("segue comprador → nota fiscal → Financeiro → PAGO sem comprovante", async () => {
+    const { departamento, comprador, solicitante, base } = await montarCenario("ca2");
+
+    const rascunho = await criarSolicitacao(base);
+    await enviarSolicitacao(rascunho.id);
+    const aprovada = await aprovarNivel1(rascunho.id, departamento.responsavelId);
+    expect(aprovada.status).toBe("APROVADO");
+    expect(aprovada.compradorId).toBe(comprador.id);
+
+    fake.sent = [];
+    const confirmada = await confirmarCompra(rascunho.id, comprador.id, {
+      previsaoChegada: "2026-12-20",
+    });
+    expect(confirmada.status).toBe("COMPRA_CONFIRMADA");
+    expect(fake.sent.map((m) => m.to)).toContain(solicitante.email);
+
+    const enviada = await enviarParaPagamento(rascunho.id, comprador.id, {
+      notaFiscalUrls: ["ca2/nota-fiscal.pdf"],
+      metodoPagamento: "CARTAO_CREDITO",
+      dadosPagamento: "Cartão corporativo final 1234",
+      fornecedorDocumento: "12.345.678/0001-99",
+    });
+    expect(enviada.status).toBe("AGUARDANDO_PAGAMENTO");
+
+    const financeiro = await criarUsuario("fin-ca2");
+    await testDb.usuario.update({ where: { id: financeiro.id }, data: { flagFinanceiro: true } });
+    const registrada = await registrarPagamento(rascunho.id, financeiro.id, {
+      dataPrevistaPagamento: "2026-12-22",
+    });
+    expect(registrada.status).toBe("PAGO");
+  });
+});
+
 describe("workflow: registrarPagamento", () => {
   let fake: FakeEmailSender;
 
@@ -3702,6 +3781,18 @@ describe("workflow: listarSolicitacoesParaExportar", () => {
 
     const exportadas = await listarSolicitacoesParaExportar({
       status: "ENVIADO",
+    });
+
+    expect(exportadas.map((s) => s.id)).toEqual([solicitacao.id]);
+  });
+
+  it("filtra por tipo de compra", async () => {
+    await criarFaixa("0", null, false);
+    const { solicitacao } = await criarSolicitacaoEnviada("ex9");
+    await criarSolicitacaoEnviada("ex9b");
+
+    const exportadas = await listarSolicitacoesParaExportar({
+      tipoCompraId: solicitacao.tipoCompraId,
     });
 
     expect(exportadas.map((s) => s.id)).toEqual([solicitacao.id]);

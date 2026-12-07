@@ -3,6 +3,7 @@ import type { StatusSolicitacao } from "@prisma/client";
 import { AcessoRestrito } from "../admin/_components/acesso-restrito";
 import { getFinanceiroUsuario } from "@/lib/admin/guard";
 import { listarDepartamentos } from "@/lib/departamentos";
+import { listarTiposCompra } from "@/lib/tipos-compra";
 import { listarSolicitacoesParaExportar } from "@/lib/workflow";
 import { parseDataFiltro } from "@/lib/format";
 import { STATUS_LEGIVEL } from "../solicitacoes/_components/status-legivel";
@@ -11,7 +12,13 @@ import { PainelConsultaSolicitacoes } from "../_components/painel-consulta-solic
 export default async function ConsultarPage({
   searchParams,
 }: {
-  searchParams: Promise<{ departamentoId?: string; status?: string; de?: string; ate?: string }>;
+  searchParams: Promise<{
+    departamentoId?: string;
+    status?: string;
+    tipoCompraId?: string;
+    de?: string;
+    ate?: string;
+  }>;
 }) {
   if (!(await getFinanceiroUsuario())) {
     return <AcessoRestrito />;
@@ -19,6 +26,7 @@ export default async function ConsultarPage({
 
   const params = await searchParams;
   const departamentoId = params.departamentoId || undefined;
+  const tipoCompraId = params.tipoCompraId || undefined;
 
   const statusParam = params.status || undefined;
   const statusInvalido = Boolean(statusParam && !(statusParam in STATUS_LEGIVEL));
@@ -27,12 +35,14 @@ export default async function ConsultarPage({
   const ate = parseDataFiltro(params.ate ?? null, "fim");
   const dataInvalida = de === null || ate === null;
 
-  const [departamentos, solicitacoes] = await Promise.all([
+  const [departamentos, tiposCompra, solicitacoes] = await Promise.all([
     listarDepartamentos(),
+    listarTiposCompra(),
     statusInvalido || dataInvalida
       ? Promise.resolve([])
       : listarSolicitacoesParaExportar({
           departamentoId,
+          tipoCompraId,
           status: statusInvalido ? undefined : (statusParam as StatusSolicitacao | undefined),
           de: de ?? undefined,
           ate: ate ?? undefined,
@@ -47,7 +57,8 @@ export default async function ConsultarPage({
           titulo="Consultar solicitações"
           descricao="Todas as solicitações do sistema, com o status atual de cada uma."
           departamentos={departamentos}
-          params={{ departamentoId, status: statusParam, de: params.de, ate: params.ate }}
+          tiposCompra={tiposCompra}
+          params={{ departamentoId, status: statusParam, tipoCompraId, de: params.de, ate: params.ate }}
           statusInvalido={statusInvalido}
           dataInvalida={dataInvalida}
           solicitacoes={solicitacoes}

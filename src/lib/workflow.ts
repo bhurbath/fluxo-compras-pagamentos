@@ -136,6 +136,22 @@ const CAMPOS_OBRIGATORIOS_PADRAO: {
   { chave: "contaContabilId", mensagem: "A conta contábil é obrigatória." },
 ];
 
+// "Compras no cartão de crédito" (o tipo com TipoCompra.exigePrevisaoChegada
+// que tem forma de pagamento — Mercado Livre dispensa) pago por adiantamento:
+// a nota fiscal ainda não existe quando a solicitação é criada, então ela não
+// pode ser "sem compra" (que exige a documentação já na criação e pula o
+// comprador). Segue sempre o fluxo com comprador: aprovação → comprador
+// confirma a compra (solicitante é avisado) → comprador anexa a nota fiscal →
+// Financeiro registra → PAGO, sem comprovante (ver
+// dispensaComprovantePagamento). Usado pelo formulário (parseSolicitacaoForm
+// ignora a caixa nesse caso) e por validarCriarSolicitacao, como garantia.
+export function semCompraBloqueadoPorAdiantamento(
+  tipoCompra: { exigePrevisaoChegada: boolean },
+  formaPagamento: FormaPagamento | null | undefined
+): boolean {
+  return tipoCompra.exigePrevisaoChegada && formaPagamento === FormaPagamento.ADIANTAMENTO;
+}
+
 function validarCriarSolicitacao(
   input: CriarSolicitacaoInput,
   tipoCompra: {
@@ -147,6 +163,7 @@ function validarCriarSolicitacao(
     fundoFixo: boolean;
     compradorEhSolicitante: boolean;
     adiantamentoIndustrial: boolean;
+    exigePrevisaoChegada: boolean;
   }
 ): void {
   // RDV e Fundo Fixo não coletam descrição no formulário (ver
@@ -319,6 +336,13 @@ function validarCriarSolicitacao(
     }
   }
   if (input.semCompra) {
+    if (semCompraBloqueadoPorAdiantamento(tipoCompra, input.formaPagamento)) {
+      throw new Error(
+        "Compra no cartão com forma de pagamento Adiantamento não pode ser \"sem compra\": " +
+          "a nota fiscal ainda não existe. Desmarque essa opção — o comprador anexa a nota " +
+          "fiscal depois de confirmar a compra."
+      );
+    }
     if (!input.notaFiscalUrls?.length) {
       throw new Error("A documentação (nota fiscal/guia) é obrigatória para uma solicitação sem compra.");
     }
@@ -395,6 +419,7 @@ type TipoCompraFlags = {
   fundoFixo: boolean;
   compradorEhSolicitante: boolean;
   adiantamentoIndustrial: boolean;
+  exigePrevisaoChegada: boolean;
 };
 
 // Despesa de pessoal, RDV, Caixa Interno, Fundo Fixo e Adiantamento para
@@ -2368,6 +2393,7 @@ export type FiltrosExportacao = {
   // por um departamento específico dentro do conjunto permitido.
   departamentoIds?: string[];
   status?: StatusSolicitacao;
+  tipoCompraId?: string;
   de?: Date;
   ate?: Date;
   // A tela de consulta (/consultar) quer as mais recentes primeiro; o CSV de
@@ -2391,6 +2417,7 @@ export async function listarSolicitacoesParaExportar(filtros: FiltrosExportacao)
     where: {
       departamentoId: filtros.departamentoIds ? { in: filtros.departamentoIds } : filtros.departamentoId,
       status: filtros.status,
+      tipoCompraId: filtros.tipoCompraId,
       criadoEm: { gte: filtros.de, lte: filtros.ate },
     },
     include: {

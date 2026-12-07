@@ -437,6 +437,31 @@ a {
     border-left: 2px solid var(--accent-soft);
   }
 
+  /* Compra no cartão (tipo com data-exige-previsao-chegada) paga por
+     adiantamento: a nota fiscal ainda não existe, então "sem compra" não se
+     aplica — esconde a caixa e os campos dela e mostra o aviso no lugar. Se a
+     caixa ficou marcada antes, o servidor a ignora (ver
+     semCompraBloqueadoPorAdiantamento em src/lib/workflow.ts). !important
+     porque a regra acima usa #semCompra (peso de ID), que venceria esta
+     mesmo vindo depois. */
+  .aviso-adiantamento-cartao {
+    display: none;
+  }
+
+  form:has(select[name="tipoCompraId"] option[data-exige-previsao-chegada]:checked):has(
+      select[name="formaPagamento"] option[value="ADIANTAMENTO"]:checked
+    )
+    .aviso-adiantamento-cartao {
+    display: block;
+  }
+
+  form:has(select[name="tipoCompraId"] option[data-exige-previsao-chegada]:checked):has(
+      select[name="formaPagamento"] option[value="ADIANTAMENTO"]:checked
+    )
+    :is(.sem-compra-toggle, .sem-compra-fields) {
+    display: none !important;
+  }
+
   /* Alternância "tipo de compra é despesa de pessoal" (ver
      CamposSolicitacao) — mesmo padrão puro-CSS acima, mas a condição é a
      option selecionada em Tipo de compra carregar data-despesa-pessoal, não

@@ -22,6 +22,7 @@ import {
   obterSolicitacao,
   reenviarParaPagamento,
   reenviarSolicitacao,
+  semCompraBloqueadoPorAdiantamento,
   submeterPrestacaoContasAdiantamento,
   type CriarSolicitacaoInput,
   type EnviarParaPagamentoInput,
@@ -376,7 +377,17 @@ async function parseSolicitacaoForm(
     { centroCustoId: padrao.centroCustoId, centroResultadoId: padrao.centroResultadoId, contaContabilId: padrao.contaContabilId },
     "Centro de custo, centro de resultado e conta contábil são obrigatórios."
   );
-  const semCompra = formData.get("semCompra") === "on";
+  // Cartão de crédito pago por adiantamento nunca é "sem compra" (ver
+  // semCompraBloqueadoPorAdiantamento): o formulário esconde a caixa nesse
+  // caso, mas ela pode ter ficado marcada antes de a forma de pagamento
+  // mudar — escondida, a pessoa não teria como desmarcar. Por isso ignora
+  // aqui em vez de recusar o envio.
+  const semCompra =
+    formData.get("semCompra") === "on" &&
+    !(
+      tipoCompra &&
+      semCompraBloqueadoPorAdiantamento(tipoCompra, (padrao.formaPagamento || null) as FormaPagamento | null)
+    );
 
   return {
     ...base,

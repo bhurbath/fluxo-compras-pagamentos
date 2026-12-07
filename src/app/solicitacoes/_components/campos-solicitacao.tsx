@@ -13,6 +13,7 @@ type TipoCompraLista = {
   fundoFixo: boolean;
   compradorEhSolicitante: boolean;
   adiantamentoIndustrial: boolean;
+  exigePrevisaoChegada: boolean;
 };
 
 const FORMAS_PAGAMENTO = [
@@ -181,6 +182,7 @@ export function CamposSolicitacao({
               data-fundo-fixo={t.fundoFixo ? "true" : undefined}
               data-comprador-solicitante={t.compradorEhSolicitante ? "true" : undefined}
               data-adiantamento-industrial={t.adiantamentoIndustrial ? "true" : undefined}
+              data-exige-previsao-chegada={t.exigePrevisaoChegada ? "true" : undefined}
             >
               {t.nome}
             </option>
@@ -539,6 +541,14 @@ export function CamposSolicitacao({
             </span>
           )}
         </label>
+
+        {/* Só aparece em compra no cartão paga por adiantamento, no lugar da
+            caixa "sem compra" (ver .aviso-adiantamento-cartao em globals.css
+            e semCompraBloqueadoPorAdiantamento em workflow.ts). */}
+        <p className="muted-xs aviso-adiantamento-cartao">
+          Compra no cartão por adiantamento: a nota fiscal ainda não existe, então a solicitação
+          segue para o comprador, que confirma a compra e anexa a nota fiscal depois.
+        </p>
 
         <label className="field-inline sem-compra-toggle">
           <input

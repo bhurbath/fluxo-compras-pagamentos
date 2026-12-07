@@ -3,6 +3,7 @@ import type { StatusSolicitacao } from "@prisma/client";
 import { AcessoRestrito } from "../admin/_components/acesso-restrito";
 import { getGestorUsuario } from "@/lib/gestor";
 import { listarSolicitacoesParaExportar } from "@/lib/workflow";
+import { listarTiposCompra } from "@/lib/tipos-compra";
 import { parseDataFiltro } from "@/lib/format";
 import { STATUS_LEGIVEL } from "../solicitacoes/_components/status-legivel";
 import { PainelConsultaSolicitacoes } from "../_components/painel-consulta-solicitacoes";
@@ -10,7 +11,13 @@ import { PainelConsultaSolicitacoes } from "../_components/painel-consulta-solic
 export default async function DepartamentoPage({
   searchParams,
 }: {
-  searchParams: Promise<{ departamentoId?: string; status?: string; de?: string; ate?: string }>;
+  searchParams: Promise<{
+    departamentoId?: string;
+    status?: string;
+    tipoCompraId?: string;
+    de?: string;
+    ate?: string;
+  }>;
 }) {
   const gestor = await getGestorUsuario();
   if (!gestor) {
@@ -32,6 +39,8 @@ export default async function DepartamentoPage({
       ? departamentoIdParam
       : undefined;
 
+  const tipoCompraId = params.tipoCompraId || undefined;
+
   const statusParam = params.status || undefined;
   const statusInvalido = Boolean(statusParam && !(statusParam in STATUS_LEGIVEL));
 
@@ -39,17 +48,20 @@ export default async function DepartamentoPage({
   const ate = parseDataFiltro(params.ate ?? null, "fim");
   const dataInvalida = de === null || ate === null;
 
-  const solicitacoes =
+  const [tiposCompra, solicitacoes] = await Promise.all([
+    listarTiposCompra(),
     statusInvalido || dataInvalida
-      ? []
-      : await listarSolicitacoesParaExportar({
+      ? Promise.resolve([])
+      : listarSolicitacoesParaExportar({
           departamentoId: departamentoIdFiltro,
           departamentoIds: departamentoIdFiltro ? undefined : idsGeridos,
+          tipoCompraId,
           status: statusInvalido ? undefined : (statusParam as StatusSolicitacao | undefined),
           de: de ?? undefined,
           ate: ate ?? undefined,
           ordenacao: "desc",
-        });
+        }),
+  ]);
 
   const titulo =
     departamentos.length === 1
@@ -64,7 +76,14 @@ export default async function DepartamentoPage({
           descricao="Solicitações dos departamentos onde você é responsável ou diretor, com o status atual de cada uma."
           departamentos={departamentos}
           mostrarFiltroDepartamento={departamentos.length > 1}
-          params={{ departamentoId: departamentoIdFiltro, status: statusParam, de: params.de, ate: params.ate }}
+          tiposCompra={tiposCompra}
+          params={{
+            departamentoId: departamentoIdFiltro,
+            status: statusParam,
+            tipoCompraId,
+            de: params.de,
+            ate: params.ate,
+          }}
           statusInvalido={statusInvalido}
           dataInvalida={dataInvalida}
           solicitacoes={solicitacoes}

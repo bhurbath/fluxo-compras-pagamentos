@@ -304,6 +304,13 @@ export function ManualAjuda() {
               documentação e informe CNPJ/CPF, método e dados de pagamento. Depois da aprovação ela
               vai direto ao Financeiro.
             </p>
+            <p>
+              Em <strong>compras no cartão de crédito</strong> com forma de pagamento{" "}
+              <strong>Adiantamento</strong>, essa opção não aparece: a nota fiscal ainda não existe.
+              A solicitação segue para o comprador, que confirma a compra (você recebe um e-mail) e
+              depois anexa a nota fiscal. Aí o Financeiro registra o pagamento e a solicitação é
+              encerrada, sem comprovante.
+            </p>
           </Secao>
 
           <Secao id="aprovador" titulo="Para quem aprova">

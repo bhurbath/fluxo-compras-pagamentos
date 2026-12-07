@@ -32,6 +32,7 @@ export function PainelConsultaSolicitacoes({
   descricao,
   departamentos,
   mostrarFiltroDepartamento = true,
+  tiposCompra,
   params,
   statusInvalido,
   dataInvalida,
@@ -41,7 +42,15 @@ export function PainelConsultaSolicitacoes({
   descricao: string;
   departamentos: Lista[];
   mostrarFiltroDepartamento?: boolean;
-  params: { departamentoId?: string; status?: string; de?: string; ate?: string };
+  // Sem a lista, o filtro por tipo de compra não aparece.
+  tiposCompra?: Lista[];
+  params: {
+    departamentoId?: string;
+    status?: string;
+    tipoCompraId?: string;
+    de?: string;
+    ate?: string;
+  };
   statusInvalido: boolean;
   dataInvalida: boolean;
   solicitacoes: SolicitacaoConsulta[];
@@ -92,6 +101,23 @@ export function PainelConsultaSolicitacoes({
             ))}
           </select>
         </label>
+        {tiposCompra && (
+          <label className="field" style={{ minWidth: "12rem" }}>
+            Tipo de compra
+            <select
+              name="tipoCompraId"
+              defaultValue={params.tipoCompraId ?? ""}
+              className="input-field"
+            >
+              <option value="">Todos</option>
+              {tiposCompra.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.nome}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         <button type="submit" className="btn-primary">
           Filtrar
         </button>
