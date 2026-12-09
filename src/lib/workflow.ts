@@ -411,6 +411,7 @@ async function atualizarStatusComGuarda(
 }
 
 type TipoCompraFlags = {
+  nome: string;
   despesaPessoal: boolean;
   dispensaFornecedorForma: boolean;
   empresaFixaId: string | null;
@@ -508,11 +509,12 @@ function mapCamposSolicitacao(input: CriarSolicitacaoInput, tipoCompra: TipoComp
     // CamposSolicitacao) — o resto do sistema (e-mails, listas, relatórios)
     // ainda usa esse campo como o "título" da solicitação, então gera um a
     // partir do nº da RDV e do nome do colaborador (RDV) ou da data de
-    // vencimento (Fundo Fixo).
+    // vencimento (Fundo Fixo), com o nome do tipo — "Recarga Fundo Fixo" e
+    // "Recarga ONFLY" usam o mesmo formulário.
     descricao: rdv
       ? `Reembolso RDV nº ${input.numeroRdv?.trim()} — ${input.nomeColaboradorRdv?.trim()}`
       : fundoFixo
-        ? `Recarga ONFLY/Fundo Fixo — vencimento em ${input.dataVencimento?.trim()}`
+        ? `${tipoCompra.nome} — vencimento em ${input.dataVencimento?.trim()}`
         : input.descricao.trim(),
     valor: input.valor,
     fornecedor:

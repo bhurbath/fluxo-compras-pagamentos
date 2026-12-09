@@ -42,6 +42,10 @@ export type TipoCompraInput = {
   // normal de nível 1/2 e exige comprovante de pagamento do Financeiro (ver
   // workflow.ts).
   adiantamentoIndustrial?: boolean;
+  // Ver comentário no schema (model TipoCompra) — as solicitações pagas
+  // desse tipo contam como recarga no controle de fundo fixo
+  // (src/lib/fundo-fixo.ts).
+  entraNoFundoFixo?: boolean;
 };
 
 export async function listarTiposCompra() {
@@ -69,6 +73,7 @@ export async function criarTipoCompra(input: TipoCompraInput) {
       caixaInterno: input.caixaInterno ?? false,
       fundoFixo: input.fundoFixo ?? false,
       adiantamentoIndustrial: input.adiantamentoIndustrial ?? false,
+      entraNoFundoFixo: input.entraNoFundoFixo ?? false,
     },
   });
 }
@@ -88,6 +93,7 @@ export async function atualizarTipoCompra(id: string, input: TipoCompraInput) {
       caixaInterno: input.caixaInterno ?? false,
       fundoFixo: input.fundoFixo ?? false,
       adiantamentoIndustrial: input.adiantamentoIndustrial ?? false,
+      entraNoFundoFixo: input.entraNoFundoFixo ?? false,
     },
   });
 }

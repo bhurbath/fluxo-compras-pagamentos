@@ -4,6 +4,13 @@ import { setEmailSender } from "@/lib/email";
 import type { EmailMessage } from "@/lib/email";
 import { adicionarDiasUteis } from "@/lib/dias-uteis";
 import {
+  criarLancamentoFundoFixo,
+  excluirLancamentoFundoFixo,
+  montarExtrato,
+  obterControleFundoFixo,
+  type MovimentoFundoFixo,
+} from "@/lib/fundo-fixo";
+import {
   aprovarNivel1,
   aprovarNivel2,
   baixarSemComprovante,
@@ -5187,5 +5194,125 @@ describe("workflow: Adiantamento para Compras Industriais", () => {
 
     expect(reenviada.status).toBe("AGUARDANDO_PAGAMENTO");
     expect(reenviada.metodoPagamento).toBeNull();
+  });
+});
+
+describe("controle de fundo fixo", () => {
+  beforeEach(async () => {
+    await resetDb();
+    setEmailSender(new FakeEmailSender());
+  });
+
+  async function criarFinanceiro(sufixo: string) {
+    const financeiro = await criarUsuario(`fin-${sufixo}`);
+    await testDb.usuario.update({ where: { id: financeiro.id }, data: { flagFinanceiro: true } });
+    return financeiro;
+  }
+
+  async function aprovarEPagarRecarga(sufixo: string, valor: string, financeiroId: string) {
+    const { solicitacao, departamento, tipo } = await criarSolicitacaoFundoFixoEnviada(sufixo, { valor });
+    await aprovarNivel1(solicitacao.id, departamento.responsavelId);
+    await registrarPagamento(solicitacao.id, financeiroId, { dataPrevistaPagamento: "2026-09-21" });
+    return { solicitacao, tipo };
+  }
+
+  it("soma recargas pagas do fundo fixo, desconta caixa interno confirmado e separa os pendentes", async () => {
+    await criarFaixa("0", null, false);
+    const financeiro = await criarFinanceiro("cf1");
+
+    // Recarga Fundo Fixo paga: entra.
+    const { tipo: tipoFundoFixo } = await aprovarEPagarRecarga("cf1", "1000", financeiro.id);
+    await testDb.tipoCompra.update({ where: { id: tipoFundoFixo.id }, data: { entraNoFundoFixo: true } });
+    // Recarga ONFLY paga (mesmo formulário, sem a marcação): fica de fora.
+    await aprovarEPagarRecarga("cf2", "700", financeiro.id);
+    // Caixa interno confirmado pelo Financeiro: sai, na data da despesa (15/09).
+    const { solicitacao: despesa } = await criarSolicitacaoCaixaInternoEnviada("cf3", { valor: "150" });
+    await registrarPagamento(despesa.id, financeiro.id, { dataPrevistaPagamento: "2026-09-30" });
+    // Caixa interno ainda aguardando o Financeiro: pendente.
+    await criarSolicitacaoCaixaInternoEnviada("cf4", { valor: "40" });
+    // Saldo inicial manual.
+    await criarLancamentoFundoFixo(
+      { data: "2026-09-01", descricao: "Saldo inicial", valor: "200", sentido: "entrada" },
+      financeiro.id
+    );
+
+    const controle = await obterControleFundoFixo();
+
+    expect(controle.saldoAtualCentavos).toBe(20000 + 100000 - 15000);
+    expect(controle.extrato.linhas.map((l) => [l.origem, l.saldoCentavos])).toEqual([
+      ["lancamento", 20000],
+      ["caixa_interno", 5000],
+      ["recarga", 105000],
+    ]);
+    expect(controle.extrato.linhas[1].data.toISOString().slice(0, 10)).toBe("2026-09-15");
+    expect(controle.extrato.linhas[2].data.toISOString().slice(0, 10)).toBe("2026-09-21");
+    expect(controle.pendentes).toHaveLength(1);
+    expect(controle.despesasPendentesCentavos).toBe(4000);
+    expect(controle.saldoProjetadoCentavos).toBe(105000 - 4000);
+    expect(controle.tiposRecarga).toEqual([tipoFundoFixo.nome]);
+    // Percorre o fluxo real (2 aprovações, 3 pagamentos, 1 lançamento) contra
+    // o Postgres: passa dos 15s padrão (vitest.config.mts) na suíte completa.
+  }, 45_000);
+
+  it("gera a descrição da recarga com o nome do tipo", async () => {
+    await criarFaixa("0", null, false);
+    const { solicitacao, tipo } = await criarSolicitacaoFundoFixoEnviada("cf5");
+    expect(solicitacao.descricao).toBe(`${tipo.nome} — vencimento em 2026-09-20`);
+  });
+
+  it("grava saída com valor negativo, recusa valor zero e quem não é Financeiro", async () => {
+    const financeiro = await criarFinanceiro("cf6");
+    const outro = await criarUsuario("cf6-outro");
+    const base = { data: "2026-10-01", descricao: "Ajuste da contagem", valor: "12,50" };
+
+    const saida = await criarLancamentoFundoFixo({ ...base, sentido: "saida" }, financeiro.id);
+    expect(saida.valor.toString()).toBe("-12.5");
+
+    await expect(
+      criarLancamentoFundoFixo({ ...base, valor: "0", sentido: "entrada" }, financeiro.id)
+    ).rejects.toThrow(/maior que zero/);
+    await expect(
+      criarLancamentoFundoFixo({ ...base, sentido: "entrada" }, outro.id)
+    ).rejects.toThrow(/Financeiro/);
+    await expect(excluirLancamentoFundoFixo(saida.id, outro.id)).rejects.toThrow(/Financeiro/);
+
+    await excluirLancamentoFundoFixo(saida.id, financeiro.id);
+    expect(await testDb.fundoFixoLancamento.count()).toBe(0);
+  });
+});
+
+describe("montarExtrato", () => {
+  const mov = (id: string, dia: string, valorCentavos: number, origem: MovimentoFundoFixo["origem"] = "lancamento"): MovimentoFundoFixo => ({
+    id,
+    origem,
+    data: new Date(`${dia}T00:00:00.000Z`),
+    descricao: id,
+    valorCentavos,
+  });
+
+  it("no período, leva o que vem antes para o saldo anterior e ignora o que vem depois", () => {
+    const extrato = montarExtrato(
+      [mov("a", "2026-09-01", 50000), mov("b", "2026-10-05", -2000, "caixa_interno"), mov("c", "2026-10-20", 10000, "recarga"), mov("d", "2026-11-02", -1000, "caixa_interno")],
+      { de: new Date("2026-10-01T00:00:00.000Z"), ate: new Date("2026-10-31T00:00:00.000Z") }
+    );
+
+    expect(extrato.saldoAnteriorCentavos).toBe(50000);
+    expect(extrato.linhas.map((l) => [l.id, l.saldoCentavos])).toEqual([
+      ["b", 48000],
+      ["c", 58000],
+    ]);
+    expect(extrato.entradasCentavos).toBe(10000);
+    expect(extrato.saidasCentavos).toBe(2000);
+    expect(extrato.saldoFinalCentavos).toBe(58000);
+  });
+
+  it("no mesmo dia, põe lançamento e recarga antes da despesa", () => {
+    const extrato = montarExtrato([
+      mov("despesa", "2026-09-10", -3000, "caixa_interno"),
+      mov("recarga", "2026-09-10", 5000, "recarga"),
+      mov("inicial", "2026-09-10", 1000, "lancamento"),
+    ]);
+    expect(extrato.linhas.map((l) => l.id)).toEqual(["inicial", "recarga", "despesa"]);
+    expect(extrato.linhas.every((l) => l.saldoCentavos >= 0)).toBe(true);
   });
 });

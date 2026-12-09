@@ -42,6 +42,7 @@ export default async function EditarTipoCompraPage({
           caixaInterno: tipo.caixaInterno,
           fundoFixo: tipo.fundoFixo,
           adiantamentoIndustrial: tipo.adiantamentoIndustrial,
+          entraNoFundoFixo: tipo.entraNoFundoFixo,
         }}
         empresas={empresas}
         action={atualizarTipoCompraAction.bind(null, id)}

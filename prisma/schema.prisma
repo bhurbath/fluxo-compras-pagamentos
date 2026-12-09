@@ -35,6 +35,9 @@ model Usuario {
   solicitacoesCompradas Solicitacao[]          @relation("SolicitacoesCompradas")
   solicitacaoHistorico  SolicitacaoHistorico[]
 
+  // Lançamentos manuais do controle de fundo fixo feitos por este usuário.
+  fundoFixoLancamentos FundoFixoLancamento[]
+
   @@map("usuarios")
 }
 
@@ -170,6 +173,14 @@ model TipoCompra {
   // externo, não uma reposição interna. Ver validarCriarSolicitacao/
   // mapCamposSolicitacao em workflow.ts.
   adiantamentoIndustrial Boolean @default(false)
+
+  // Quando true, cada solicitação PAGA desse tipo conta como uma recarga
+  // (entrada) no controle de fundo fixo do Financeiro (/fundo-fixo, ver
+  // src/lib/fundo-fixo.ts). Hoje só "Recarga Fundo Fixo" — a "Recarga ONFLY"
+  // tem o mesmo formulário (fundoFixo) mas abastece outro saldo, por isso
+  // é uma marcação à parte. As saídas do fundo fixo são as prestações de
+  // contas de tipos caixaInterno.
+  entraNoFundoFixo Boolean @default(false)
 
   matrizComprador MatrizComprador[]
 
@@ -471,4 +482,22 @@ model SolicitacaoHistorico {
   criadoEm      DateTime    @default(now())
 
   @@map("solicitacao_historico")
+}
+
+// Controle de fundo fixo (/fundo-fixo, só Financeiro): lançamentos que não
+// vêm de uma solicitação — o saldo inicial e ajustes (ex.: diferença na
+// contagem do caixa). valor tem sinal: positivo entra no fundo, negativo
+// sai. As recargas (tipos com entraNoFundoFixo) e as prestações de contas
+// de caixa interno vêm das próprias solicitações, não daqui. Ver
+// src/lib/fundo-fixo.ts.
+model FundoFixoLancamento {
+  id          String   @id @default(cuid())
+  data        DateTime @db.Date
+  descricao   String
+  valor       Decimal  @db.Decimal(12, 2)
+  criadoPorId String
+  criadoPor   Usuario  @relation(fields: [criadoPorId], references: [id])
+  criadoEm    DateTime @default(now())
+
+  @@map("fundo_fixo_lancamentos")
 }

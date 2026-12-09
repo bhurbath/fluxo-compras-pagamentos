@@ -273,6 +273,7 @@ function parseTipoCompraForm(formData: FormData): TipoCompraInput {
     caixaInterno: formData.get("caixaInterno") === "on",
     fundoFixo: formData.get("fundoFixo") === "on",
     adiantamentoIndustrial: formData.get("adiantamentoIndustrial") === "on",
+    entraNoFundoFixo: formData.get("entraNoFundoFixo") === "on",
   };
 }
 

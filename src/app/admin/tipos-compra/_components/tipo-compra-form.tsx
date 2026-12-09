@@ -17,6 +17,7 @@ export function TipoCompraForm({
     caixaInterno: boolean;
     fundoFixo: boolean;
     adiantamentoIndustrial: boolean;
+    entraNoFundoFixo: boolean;
   };
   empresas: Lista[];
   action: (formData: FormData) => Promise<void>;
@@ -113,9 +114,18 @@ export function TipoCompraForm({
           type="checkbox"
           defaultChecked={defaultValues?.fundoFixo}
         />
-        É Recarga ONFLY/Fundo Fixo (formulário próprio — data de vencimento, valor total,
+        É Recarga ONFLY ou Fundo Fixo (formulário próprio — data de vencimento, valor total,
         PIX para depósito e anexo opcional; passa pela aprovação normal de nível 1/2, mas
         sem etapa de compra nem comprovante de pagamento do Financeiro)
+      </label>
+      <label className="field-inline">
+        <input
+          name="entraNoFundoFixo"
+          type="checkbox"
+          defaultChecked={defaultValues?.entraNoFundoFixo}
+        />
+        Entra no controle de fundo fixo como recarga (cada solicitação paga desse tipo soma no
+        saldo do fundo fixo — ex.: Recarga Fundo Fixo; não marque na Recarga ONFLY)
       </label>
       <label className="field-inline">
         <input

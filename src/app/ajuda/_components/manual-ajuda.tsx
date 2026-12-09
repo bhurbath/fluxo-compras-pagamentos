@@ -277,11 +277,12 @@ export function ManualAjuda() {
                     </td>
                   </tr>
                   <tr>
-                    <td>Recarga ONFLY / Fundo Fixo</td>
+                    <td>Recarga Fundo Fixo e Recarga ONFLY</td>
                     <td>
                       Pede data de vencimento, valor e o PIX para depósito. Passa pela{" "}
                       <strong>aprovação normal</strong>, não tem etapa de compra e não pede
-                      comprovante.
+                      comprovante. Escolha o tipo certo: só a <strong>Recarga Fundo Fixo</strong>{" "}
+                      entra no saldo do controle de fundo fixo.
                     </td>
                   </tr>
                   <tr>
@@ -437,6 +438,13 @@ export function ManualAjuda() {
                 tipo, por gestor e por mês, e a fila parada agora. O{" "}
                 <strong>SLA Registro Financeiro</strong> conta só dias úteis: sábados, domingos,
                 feriados nacionais e Carnaval não entram.
+              </li>
+              <li>
+                <strong>Controle de fundo fixo:</strong> extrato do fundo fixo, com saldo atual. Entram
+                as Recargas Fundo Fixo pagas, saem as prestações de contas de Caixa Interno
+                confirmadas, cada uma na data da recarga ou da despesa. O que ainda está no fluxo
+                aparece como pendente, junto com o saldo projetado. O saldo inicial e os ajustes da
+                conferência do caixa são lançados na própria tela.
               </li>
             </ul>
 
