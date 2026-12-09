@@ -444,7 +444,15 @@ export function ManualAjuda() {
                 as Recargas Fundo Fixo pagas, saem as prestações de contas de Caixa Interno
                 confirmadas, cada uma na data da recarga ou da despesa. O que ainda está no fluxo
                 aparece como pendente, junto com o saldo projetado. O saldo inicial e os ajustes da
-                conferência do caixa são lançados na própria tela.
+                conferência do caixa são lançados na própria tela. Pagamentos recusados não entram.
+              </li>
+              <li>
+                <strong>Solicitar recarga (no controle de fundo fixo):</strong> informe o valor, o
+                vencimento e o PIX e clique em &quot;Solicitar recarga&quot;. O sistema gera um PDF com o
+                saldo logo após a última recarga, as despesas de caixa interno desde então
+                (confirmadas e aguardando) e o saldo final, anexa à solicitação de Recarga Fundo
+                Fixo e envia para aprovação. Antes de pedir, dá para abrir a prévia do PDF. Enquanto
+                houver uma recarga pedida e ainda não paga, não é possível pedir outra.
               </li>
             </ul>
 

@@ -8,11 +8,19 @@ import { getFinanceiroUsuario } from "@/lib/admin/guard";
 import { formatarDataCalendario, formatarReais } from "@/lib/format";
 import {
   obterControleFundoFixo,
+  obterDemonstrativoRecarga,
+  obterPadroesRecarga,
   parseDataCalendario,
   type MovimentoFundoFixo,
   type OrigemMovimento,
 } from "@/lib/fundo-fixo";
-import { criarLancamentoFundoFixoAction, excluirLancamentoFundoFixoAction } from "./actions";
+import { listarEmpresas } from "@/lib/empresa";
+import { SaldoDinheiroConta } from "./_components/saldo-dinheiro-conta";
+import {
+  criarLancamentoFundoFixoAction,
+  excluirLancamentoFundoFixoAction,
+  solicitarRecargaFundoFixoAction,
+} from "./actions";
 
 const ORIGEM_LEGIVEL: Record<OrigemMovimento, string> = {
   recarga: "Recarga",
@@ -67,9 +75,12 @@ export default async function FundoFixoPage({
   const ate = parseDataCalendario(params.ate);
   const dataInvalida = de === null || ate === null;
 
-  const controle = await obterControleFundoFixo(
-    dataInvalida ? {} : { de: de ?? undefined, ate: ate ?? undefined }
-  );
+  const [controle, demonstrativo, padroes, empresas] = await Promise.all([
+    obterControleFundoFixo(dataInvalida ? {} : { de: de ?? undefined, ate: ate ?? undefined }),
+    obterDemonstrativoRecarga(),
+    obterPadroesRecarga(),
+    listarEmpresas(),
+  ]);
   const { extrato } = controle;
   const temPeriodo = !dataInvalida && Boolean(de || ate);
 
@@ -109,6 +120,118 @@ export default async function FundoFixoPage({
             valor={controle.saldoProjetadoCentavos}
             nota="Saldo atual + recargas pendentes − prestações a confirmar."
           />
+        </div>
+
+        <h2 className="section-title" style={{ marginTop: "0.5rem" }}>
+          Solicitar recarga
+        </h2>
+        <div className="panel flex flex-col gap-3">
+          <p className="muted">
+            Gera o demonstrativo desde a última recarga (saldo inicial, despesas e saldo final),
+            anexa em PDF e envia a solicitação de {padroes.tipo?.nome ?? "recarga"} para aprovação.
+          </p>
+          <dl className="flex flex-col gap-1" style={{ maxWidth: "34rem" }}>
+            {(
+              [
+                [
+                  "Última recarga",
+                  demonstrativo.ultimaRecarga
+                    ? `${formatarDataCalendario(demonstrativo.ultimaRecarga.data)} — ${reais(demonstrativo.ultimaRecarga.valorCentavos)}`
+                    : "nenhuma ainda",
+                ],
+                ["Saldo inicial (logo após a última recarga)", reais(demonstrativo.saldoInicialCentavos)],
+                [
+                  "(−) Despesas do período",
+                  `${reais(demonstrativo.despesasCentavos)}${
+                    demonstrativo.despesasAguardandoCentavos
+                      ? ` (${reais(demonstrativo.despesasAguardandoCentavos)} aguardando)`
+                      : ""
+                  }`,
+                ],
+                ...(demonstrativo.ajustesCentavos
+                  ? [["(±) Ajustes", reais(demonstrativo.ajustesCentavos)]]
+                  : []),
+                ["Saldo final (projetado)", reais(demonstrativo.saldoFinalCentavos)],
+              ] as [string, string][]
+            ).map(([rotulo, valor]) => (
+              <div key={rotulo} className="flex items-center justify-between gap-4">
+                <dt className="muted">{rotulo}</dt>
+                <dd style={{ ...numero, fontWeight: rotulo.startsWith("Saldo final") ? 600 : undefined }}>
+                  {valor}
+                </dd>
+              </div>
+            ))}
+          </dl>
+
+          {!padroes.tipo ? (
+            <p className="error-text">
+              {padroes.quantidadeTipos === 0
+                ? "Nenhum tipo de compra está marcado como \"entra no controle de fundo fixo\" (Cadastros > Tipos de compra)."
+                : "Mais de um tipo de compra está marcado como \"entra no controle de fundo fixo\" — deixe só um."}
+            </p>
+          ) : demonstrativo.recargaPendente ? (
+            <p className="muted">
+              Já existe uma recarga pedida e ainda não paga (veja em Pendentes, abaixo). Aguarde o
+              pagamento dela antes de pedir outra.
+            </p>
+          ) : (
+            <form
+              action={solicitarRecargaFundoFixoAction}
+              style={{ display: "flex", flexWrap: "wrap", gap: "0.85rem", alignItems: "flex-end" }}
+            >
+              <SaldoDinheiroConta saldoProjetadoCentavos={demonstrativo.saldoFinalCentavos} />
+              <label className="field" style={{ minWidth: "9rem" }}>
+                Valor da recarga (R$)
+                <input
+                  type="number"
+                  name="valor"
+                  required
+                  min="0.01"
+                  step="0.01"
+                  inputMode="decimal"
+                  className="input-field"
+                />
+              </label>
+              <label className="field" style={{ minWidth: "9rem" }}>
+                Vencimento
+                <input type="date" name="dataVencimento" required className="input-field" />
+              </label>
+              <label className="field" style={{ minWidth: "14rem", flex: "1 1 14rem" }}>
+                PIX para depósito
+                <input
+                  type="text"
+                  name="pix"
+                  required
+                  defaultValue={padroes.pix}
+                  className="input-field"
+                />
+              </label>
+              {!padroes.tipo.empresaFixaId && (
+                <label className="field" style={{ minWidth: "10rem" }}>
+                  Empresa
+                  <select
+                    name="empresaId"
+                    required
+                    defaultValue={padroes.empresaId}
+                    className="input-field"
+                  >
+                    <option value="">Selecione</option>
+                    {empresas.map((e) => (
+                      <option key={e.id} value={e.id}>
+                        {e.nome}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              <BotaoEnviar labelPendente="Gerando e enviando…">Solicitar recarga</BotaoEnviar>
+            </form>
+          )}
+          <div>
+            <a href="/fundo-fixo/demonstrativo" target="_blank" rel="noopener" className="link">
+              Ver prévia do demonstrativo (PDF)
+            </a>
+          </div>
         </div>
 
         <h2 className="section-title" style={{ marginTop: "0.5rem" }}>

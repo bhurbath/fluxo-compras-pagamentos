@@ -127,11 +127,16 @@ export function parseDataCalendario(valor: string | null | undefined): Date | nu
   return Number.isNaN(data.getTime()) || data.toISOString().slice(0, 10) !== texto ? null : data;
 }
 
-// Fora do fluxo de vez: não contam nem como confirmadas nem como pendentes.
+// Não contam nem como confirmadas nem como pendentes: fora do fluxo de vez
+// (rascunho, rejeitada, cancelada) ou com o pagamento recusado pelo
+// Financeiro — uma prestação de contas recusada não é aceita como despesa do
+// fundo até ser corrigida e reenviada (aí volta a AGUARDANDO_PAGAMENTO e
+// aparece de novo como pendente).
 const STATUS_FORA = [
   StatusSolicitacao.RASCUNHO,
   StatusSolicitacao.REJEITADO,
   StatusSolicitacao.CANCELADO,
+  StatusSolicitacao.PAGAMENTO_RECUSADO,
 ];
 
 export type ControleFundoFixo = {
@@ -146,9 +151,7 @@ export type ControleFundoFixo = {
   tiposRecarga: string[];
 };
 
-export async function obterControleFundoFixo(
-  periodo: { de?: Date; ate?: Date } = {}
-): Promise<ControleFundoFixo> {
+async function carregarMovimentos() {
   const [solicitacoes, lancamentos, tiposRecarga] = await Promise.all([
     getDb().solicitacao.findMany({
       where: {
@@ -213,6 +216,14 @@ export async function obterControleFundoFixo(
     });
   }
 
+  return { confirmados, pendentes, lancamentos, tiposRecarga };
+}
+
+export async function obterControleFundoFixo(
+  periodo: { de?: Date; ate?: Date } = {}
+): Promise<ControleFundoFixo> {
+  const { confirmados, pendentes, lancamentos, tiposRecarga } = await carregarMovimentos();
+
   const saldoAtualCentavos = confirmados.reduce((soma, m) => soma + m.valorCentavos, 0);
   const recargasPendentesCentavos = pendentes
     .filter((m) => m.valorCentavos > 0)
@@ -237,6 +248,105 @@ export async function obterControleFundoFixo(
       criadoPor: l.criadoPor.nome,
     })),
     tiposRecarga: tiposRecarga.map((t) => t.nome),
+  };
+}
+
+// --- Demonstrativo para pedir uma nova recarga ----------------------------
+//
+// Período: desde a última recarga paga. Saldo inicial = saldo do fundo logo
+// depois dela; entram todas as despesas de caixa interno enviadas depois
+// (confirmadas ou ainda aguardando o Financeiro — o dinheiro já saiu do
+// caixa), as despesas que ainda aguardavam antes dela (não entraram em
+// nenhum demonstrativo, porque pendentes não abatem o saldo) e os ajustes
+// manuais do período. Saldo final = saldo inicial + tudo isso. Sem nenhuma
+// recarga paga ainda, o período é o histórico inteiro, a partir de zero.
+
+export type ItemDemonstrativo = MovimentoFundoFixo & {
+  situacao: "confirmada" | "aguardando";
+};
+
+export type DemonstrativoRecarga = {
+  ultimaRecarga: { data: Date; valorCentavos: number; descricao: string } | null;
+  saldoInicialCentavos: number;
+  itens: ItemDemonstrativo[];
+  // Soma (positiva) das despesas do período, confirmadas e aguardando.
+  despesasCentavos: number;
+  despesasAguardandoCentavos: number;
+  // Soma líquida dos lançamentos manuais do período (com sinal).
+  ajustesCentavos: number;
+  saldoFinalCentavos: number;
+  // Já existe uma recarga pedida e ainda não paga — não deixa pedir outra.
+  recargaPendente: boolean;
+};
+
+export function montarDemonstrativoRecarga(
+  confirmados: MovimentoFundoFixo[],
+  pendentes: MovimentoFundoFixo[]
+): DemonstrativoRecarga {
+  const ordenados = [...confirmados].sort(compararMovimentos);
+  let indiceRecarga = -1;
+  ordenados.forEach((m, i) => {
+    if (m.origem === "recarga") indiceRecarga = i;
+  });
+
+  const saldoInicialCentavos = ordenados
+    .slice(0, indiceRecarga + 1)
+    .reduce((soma, m) => soma + m.valorCentavos, 0);
+  const recarga = indiceRecarga >= 0 ? ordenados[indiceRecarga] : null;
+
+  const itens: ItemDemonstrativo[] = [
+    ...ordenados.slice(indiceRecarga + 1).map((m) => ({ ...m, situacao: "confirmada" as const })),
+    ...pendentes
+      .filter((m) => m.valorCentavos < 0)
+      .map((m) => ({ ...m, situacao: "aguardando" as const })),
+  ].sort(compararMovimentos);
+
+  const despesas = itens.filter((m) => m.origem === "caixa_interno");
+  const despesasCentavos = despesas.reduce((soma, m) => soma - m.valorCentavos, 0);
+  const despesasAguardandoCentavos = despesas
+    .filter((m) => m.situacao === "aguardando")
+    .reduce((soma, m) => soma - m.valorCentavos, 0);
+  const ajustesCentavos = itens
+    .filter((m) => m.origem === "lancamento")
+    .reduce((soma, m) => soma + m.valorCentavos, 0);
+
+  return {
+    ultimaRecarga: recarga
+      ? { data: recarga.data, valorCentavos: recarga.valorCentavos, descricao: recarga.descricao }
+      : null,
+    saldoInicialCentavos,
+    itens,
+    despesasCentavos,
+    despesasAguardandoCentavos,
+    ajustesCentavos,
+    saldoFinalCentavos: saldoInicialCentavos + itens.reduce((soma, m) => soma + m.valorCentavos, 0),
+    recargaPendente: pendentes.some((m) => m.origem === "recarga"),
+  };
+}
+
+export async function obterDemonstrativoRecarga(): Promise<DemonstrativoRecarga> {
+  const { confirmados, pendentes } = await carregarMovimentos();
+  return montarDemonstrativoRecarga(confirmados, pendentes);
+}
+
+// O tipo de compra usado ao pedir a recarga (o único com entraNoFundoFixo) e
+// os valores da última recarga dele, para vir pré-preenchido no formulário.
+export async function obterPadroesRecarga() {
+  const tipos = await getDb().tipoCompra.findMany({ where: { entraNoFundoFixo: true } });
+  const tipo = tipos.length === 1 ? tipos[0] : null;
+  const ultima = tipo
+    ? await getDb().solicitacao.findFirst({
+        where: { tipoCompraId: tipo.id, status: { notIn: STATUS_FORA } },
+        orderBy: { criadoEm: "desc" },
+        select: { dadosPagamento: true, empresaId: true },
+      })
+    : null;
+  return {
+    tipo,
+    // Mais de um tipo marcado: não dá para saber qual usar.
+    quantidadeTipos: tipos.length,
+    pix: ultima?.dadosPagamento ?? "",
+    empresaId: tipo?.empresaFixaId ?? ultima?.empresaId ?? "",
   };
 }
 

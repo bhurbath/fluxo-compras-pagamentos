@@ -6,10 +6,12 @@ import { adicionarDiasUteis } from "@/lib/dias-uteis";
 import {
   criarLancamentoFundoFixo,
   excluirLancamentoFundoFixo,
+  montarDemonstrativoRecarga,
   montarExtrato,
   obterControleFundoFixo,
   type MovimentoFundoFixo,
 } from "@/lib/fundo-fixo";
+import { solicitarRecargaFundoFixo } from "@/lib/fundo-fixo-recarga";
 import {
   aprovarNivel1,
   aprovarNivel2,
@@ -5314,5 +5316,127 @@ describe("montarExtrato", () => {
     ]);
     expect(extrato.linhas.map((l) => l.id)).toEqual(["inicial", "recarga", "despesa"]);
     expect(extrato.linhas.every((l) => l.saldoCentavos >= 0)).toBe(true);
+  });
+});
+
+describe("solicitar recarga do fundo fixo", () => {
+  beforeEach(async () => {
+    await resetDb();
+    setEmailSender(new FakeEmailSender());
+  });
+
+  it("cria a recarga com o demonstrativo anexado, ignora pagamento recusado e bloqueia um segundo pedido", async () => {
+    await criarFaixa("0", null, false);
+    const departamentoFin = await criarDepartamento("rf-fin");
+    const financeiroBase = await criarUsuario("fin-rf");
+    const financeiro = await testDb.usuario.update({
+      where: { id: financeiroBase.id },
+      data: { flagFinanceiro: true, departamentoId: departamentoFin.id },
+    });
+
+    // Última recarga paga: R$ 1.000 (o tipo dela é o que entra no fundo fixo).
+    const { solicitacao: recarga, departamento, tipo } = await criarSolicitacaoFundoFixoEnviada("rf1", {
+      valor: "1000",
+    });
+    await testDb.tipoCompra.update({ where: { id: tipo.id }, data: { entraNoFundoFixo: true } });
+    await aprovarNivel1(recarga.id, departamento.responsavelId);
+    await registrarPagamento(recarga.id, financeiro.id, { dataPrevistaPagamento: "2026-09-10" });
+
+    // Depois dela: uma despesa aguardando (R$ 80) e uma com pagamento recusado (fica de fora).
+    await criarSolicitacaoCaixaInternoEnviada("rf2", { valor: "80" });
+    const { solicitacao: recusada } = await criarSolicitacaoCaixaInternoEnviada("rf3", { valor: "999" });
+    await recusarPagamento(recusada.id, financeiro.id, "Nota ilegível");
+
+    const anexos: File[] = [];
+    const resultado = await solicitarRecargaFundoFixo(
+      {
+        valor: "300,50",
+        dataVencimento: "2026-12-20",
+        pix: "Chave PIX do fundo",
+        empresaId: recarga.empresaId!,
+        saldoDinheiro: "200",
+      },
+      financeiro,
+      async (arquivo) => {
+        anexos.push(arquivo);
+        return "teste/demonstrativo.pdf";
+      }
+    );
+
+    expect(resultado.erroEnvio).toBeUndefined();
+    const criada = await testDb.solicitacao.findUniqueOrThrow({ where: { id: resultado.solicitacaoId } });
+    expect(criada.tipoCompraId).toBe(tipo.id);
+    expect(criada.valor.toString()).toBe("300.5");
+    expect(criada.status).toBe("ENVIADO");
+    expect(criada.notaFiscalUrls).toEqual(["teste/demonstrativo.pdf"]);
+    expect(criada.dadosPagamento).toBe("Chave PIX do fundo");
+    expect(criada.informacoesComplementares).toContain("Despesas do período: R$");
+    expect(criada.informacoesComplementares).not.toContain("999");
+    // Saldo final = R$ 1.000 (recarga) − R$ 80 (despesa aguardando) = R$ 920;
+    // em dinheiro R$ 200, então em conta R$ 720.
+    expect(criada.informacoesComplementares).toContain("Saldo final: R$ 920,00");
+    expect(criada.informacoesComplementares).toContain("em dinheiro: R$ 200,00; em conta: R$ 720,00");
+    expect(anexos).toHaveLength(1);
+    expect(anexos[0].type).toBe("application/pdf");
+    expect(Buffer.from(await anexos[0].arrayBuffer()).subarray(0, 5).toString()).toBe("%PDF-");
+
+    const controle = await obterControleFundoFixo();
+    expect(controle.pendentes.map((p) => p.valorCentavos).sort((a, b) => a - b)).toEqual([-8000, 30050]);
+
+    await expect(
+      solicitarRecargaFundoFixo(
+        { valor: "100", dataVencimento: "2026-12-21", pix: "PIX", empresaId: recarga.empresaId!, saldoDinheiro: "0" },
+        financeiro,
+        async () => "teste/outro.pdf"
+      )
+    ).rejects.toThrow(/Já existe uma recarga/);
+  }, 60_000);
+});
+
+describe("montarDemonstrativoRecarga", () => {
+  const mov = (id: string, dia: string, valorCentavos: number, origem: MovimentoFundoFixo["origem"]): MovimentoFundoFixo => ({
+    id,
+    origem,
+    data: new Date(`${dia}T00:00:00.000Z`),
+    descricao: id,
+    valorCentavos,
+  });
+
+  it("parte do saldo logo após a última recarga e inclui despesas pendentes antigas", () => {
+    const confirmados = [
+      mov("inicial", "2026-09-01", -10000, "lancamento"),
+      mov("antes", "2026-09-03", -20000, "caixa_interno"),
+      mov("recarga1", "2026-09-04", 50000, "recarga"),
+      mov("recarga2", "2026-09-05", 100000, "recarga"),
+      mov("depois", "2026-09-10", -5000, "caixa_interno"),
+      mov("ajuste", "2026-09-12", 1000, "lancamento"),
+    ];
+    const pendentes = [mov("pendente-antiga", "2026-08-20", -3000, "caixa_interno")];
+
+    const d = montarDemonstrativoRecarga(confirmados, pendentes);
+
+    expect(d.ultimaRecarga?.valorCentavos).toBe(100000);
+    expect(d.saldoInicialCentavos).toBe(-10000 - 20000 + 50000 + 100000);
+    expect(d.itens.map((i) => [i.id, i.situacao])).toEqual([
+      ["pendente-antiga", "aguardando"],
+      ["depois", "confirmada"],
+      ["ajuste", "confirmada"],
+    ]);
+    expect(d.despesasCentavos).toBe(8000);
+    expect(d.despesasAguardandoCentavos).toBe(3000);
+    expect(d.ajustesCentavos).toBe(1000);
+    expect(d.saldoFinalCentavos).toBe(120000 - 3000 - 5000 + 1000);
+    expect(d.recargaPendente).toBe(false);
+  });
+
+  it("sem recarga paga, parte de zero; recarga pendente bloqueia novo pedido", () => {
+    const d = montarDemonstrativoRecarga(
+      [mov("despesa", "2026-09-10", -5000, "caixa_interno")],
+      [mov("recarga-pedida", "2026-09-15", 20000, "recarga")]
+    );
+    expect(d.ultimaRecarga).toBeNull();
+    expect(d.saldoInicialCentavos).toBe(0);
+    expect(d.saldoFinalCentavos).toBe(-5000);
+    expect(d.recargaPendente).toBe(true);
   });
 });
