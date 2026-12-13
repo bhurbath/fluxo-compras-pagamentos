@@ -1149,16 +1149,16 @@ async function enviarDiretoParaPagamento(
   ]);
 }
 
-// Único ponto de verdade pra "isso é um adiantamento em 'Compras pelo
-// solicitante', que pula reto pro Financeiro" — usado na designação
-// automática, em confirmarComprovante e na tela da solicitação (ver
-// src/app/solicitacoes/[id]/page.tsx). !semCompra é obrigatório aqui:
-// compradorEhSolicitante + formaPagamento Adiantamento também é alcançável
-// com a caixa "sem compra" marcada manualmente (ver
-// CriarSolicitacaoInput.semCompra) — nesse caso não existe comprador
-// designado nenhum (a solicitação já vai direto para pagamento por
-// enviarDiretoParaPagamento, não por este fluxo), então a condição não pode
-// disparar sem essa exclusão.
+// Adiantamento em "Compras pelo solicitante" SEM a caixa "sem compra"
+// marcada — o caso em que nada além da forma de pagamento foi coletado na
+// criação (sem nota fiscal, método de pagamento nem CNPJ/CPF). Usado na
+// designação automática (que, só nesse caso, pula a etapa de compra por
+// conta própria) e na tela da solicitação, para não oferecer "corrigir e
+// reenviar" depois de uma recusa: não há o que corrigir. Com "sem compra"
+// marcada esses dados existem e o reenvio funciona como em qualquer
+// solicitação sem compra. Para "fica aberta aguardando a prestação de
+// contas depois do comprovante", que vale nos dois casos, ver
+// exigePrestacaoContasAdiantamento abaixo.
 export function ehAdiantamentoCompradorSolicitante(solicitacao: {
   semCompra: boolean;
   tipoCompra: { compradorEhSolicitante: boolean };
@@ -1169,6 +1169,38 @@ export function ehAdiantamentoCompradorSolicitante(solicitacao: {
     solicitacao.tipoCompra.compradorEhSolicitante &&
     solicitacao.formaPagamento === FormaPagamento.ADIANTAMENTO
   );
+}
+
+// Todo adiantamento em "Compras pelo solicitante", com ou sem a caixa "sem
+// compra" marcada: depois do comprovante (ou da baixa sem comprovante) a
+// solicitação não vai para PAGO — fica em AGUARDANDO_PRESTACAO_CONTAS até o
+// solicitante (designado comprador) anexar a NF/documentação e o Financeiro
+// confirmar a baixa. Antes, o caso "sem compra" ficava de fora e um
+// adiantamento terminava como PAGO sem a nota fiscal ter chegado.
+export function exigePrestacaoContasAdiantamento(solicitacao: {
+  tipoCompra: { compradorEhSolicitante: boolean };
+  formaPagamento: FormaPagamento | null;
+}): boolean {
+  return (
+    solicitacao.tipoCompra.compradorEhSolicitante &&
+    solicitacao.formaPagamento === FormaPagamento.ADIANTAMENTO
+  );
+}
+
+// Caminho da aprovação final de uma solicitação sem compra (os três call
+// sites: processarEnvio, aprovarNivel1, aprovarNivel2). No adiantamento em
+// "Compras pelo solicitante" o solicitante é designado comprador antes,
+// silenciosamente — sem isso ninguém poderia anexar a documentação de baixa
+// em AGUARDANDO_PRESTACAO_CONTAS (submeterPrestacaoContasAdiantamento exige
+// o comprador designado).
+async function encaminharSemCompra(
+  solicitacao: Parameters<typeof designarCompradorEAvancarSeAdiantamento>[0]
+): Promise<void> {
+  const adiantamento = exigePrestacaoContasAdiantamento(solicitacao);
+  if (adiantamento) {
+    await designarComprador(solicitacao, { silencioso: true });
+  }
+  await enviarDiretoParaPagamento(solicitacao, { adiantamento });
 }
 
 // Runs automatically the moment a solicitação reaches APROVADO (called from
@@ -1440,7 +1472,7 @@ async function processarEnvio(
     await notificarDiretorPendente(solicitacao);
   } else if (resolucao.status === StatusSolicitacao.APROVADO) {
     if (solicitacao.semCompra) {
-      await enviarDiretoParaPagamento(solicitacao);
+      await encaminharSemCompra(solicitacao);
     } else {
       await designarCompradorEAvancarSeAdiantamento(solicitacao);
     }
@@ -1523,7 +1555,7 @@ export async function aprovarNivel1(id: string, atorId: string) {
   // diretor, que agora tem uma aprovação de fato pendente.
   if (resolucao.status === StatusSolicitacao.APROVADO) {
     if (solicitacao.semCompra) {
-      await enviarDiretoParaPagamento(solicitacao);
+      await encaminharSemCompra(solicitacao);
     } else {
       await notificarSolicitanteAprovado(solicitacao);
       await designarCompradorEAvancarSeAdiantamento(solicitacao);
@@ -1563,7 +1595,7 @@ export async function aprovarNivel2(id: string, atorId: string) {
   await registrarHistorico(id, "aprovado", atorId);
 
   if (solicitacao.semCompra) {
-    await enviarDiretoParaPagamento(solicitacao);
+    await encaminharSemCompra(solicitacao);
   } else {
     await notificarSolicitanteAprovado(solicitacao);
     await designarCompradorEAvancarSeAdiantamento(solicitacao);
@@ -2124,7 +2156,7 @@ export async function confirmarComprovante(
     throw new Error("Solicitação não encontrada.");
   }
 
-  const ehAdiantamento = ehAdiantamentoCompradorSolicitante(solicitacao);
+  const ehAdiantamento = exigePrestacaoContasAdiantamento(solicitacao);
   const novoStatus = ehAdiantamento
     ? StatusSolicitacao.AGUARDANDO_PRESTACAO_CONTAS
     : StatusSolicitacao.PAGO;
@@ -2194,7 +2226,7 @@ export async function baixarSemComprovante(id: string, atorId: string) {
     );
   }
 
-  const ehAdiantamento = ehAdiantamentoCompradorSolicitante(solicitacao);
+  const ehAdiantamento = exigePrestacaoContasAdiantamento(solicitacao);
   const novoStatus = ehAdiantamento
     ? StatusSolicitacao.AGUARDANDO_PRESTACAO_CONTAS
     : StatusSolicitacao.PAGO;

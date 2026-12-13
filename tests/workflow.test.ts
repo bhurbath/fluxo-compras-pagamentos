@@ -3366,14 +3366,13 @@ describe("workflow: adiantamento em Compras pelo solicitante", () => {
     expect(aprovada.compradorId).not.toBeNull();
   });
 
-  it("marcando 'sem compra' manualmente, não fica preso em AGUARDANDO_PRESTACAO_CONTAS sem comprador", async () => {
+  it("marcando 'sem compra' manualmente, também fica aguardando a prestação de contas (NF) depois do comprovante", async () => {
     // Combinação legal (validarCriarSolicitacao não a proíbe): tipo
     // compradorEhSolicitante + Adiantamento, mas com a caixa "sem compra"
-    // marcada manualmente pelo solicitante — nesse caso nunca há comprador
-    // designado (ver processarEnvio: semCompra vai por
-    // enviarDiretoParaPagamento, nunca por designarCompradorEAvancarSeAdiantamento),
-    // então confirmarComprovante precisa continuar indo para PAGO, não para
-    // AGUARDANDO_PRESTACAO_CONTAS (que exigiria um comprador inexistente).
+    // marcada manualmente pelo solicitante. Continua sendo um adiantamento:
+    // o solicitante é designado comprador na aprovação e, depois do
+    // comprovante, a solicitação fica aberta aguardando a NF — antes ia
+    // direto para PAGO (caso real: notebooks Lenovo, nov/2026).
     await criarFaixa("0", null, false);
     const departamento = await criarDepartamento("ad12");
     const tipo = await criarTipoCompra("Tipo ad12", { compradorEhSolicitante: true });
@@ -3398,7 +3397,7 @@ describe("workflow: adiantamento em Compras pelo solicitante", () => {
     const aprovada = await aprovarNivel1(enviada.id, departamento.responsavelId);
 
     expect(aprovada.status).toBe("AGUARDANDO_PAGAMENTO");
-    expect(aprovada.compradorId).toBeNull();
+    expect(aprovada.compradorId).toBe(solicitante.id);
 
     const financeiro = await criarUsuario("fin-ad12");
     await testDb.usuario.update({ where: { id: financeiro.id }, data: { flagFinanceiro: true } });
@@ -3407,8 +3406,82 @@ describe("workflow: adiantamento em Compras pelo solicitante", () => {
     });
     expect(registrada.status).toBe("AGUARDANDO_COMPROVANTE");
 
-    const paga = await confirmarComprovante(aprovada.id, financeiro.id, {
+    const comComprovante = await confirmarComprovante(aprovada.id, financeiro.id, {
       comprovantePagamentoUrls: ["ad12/comprovante.pdf"],
+    });
+    expect(comComprovante.status).toBe("AGUARDANDO_PRESTACAO_CONTAS");
+
+    const comNf = await submeterPrestacaoContasAdiantamento(aprovada.id, solicitante.id, {
+      documentacaoBaixaAdiantamentoUrls: ["ad12/nota-fiscal.pdf"],
+    });
+    expect(comNf.status).toBe("AGUARDANDO_CONFIRMACAO_BAIXA");
+
+    const paga = await confirmarBaixaAdiantamento(aprovada.id, financeiro.id);
+    expect(paga.status).toBe("PAGO");
+  });
+
+  it("marcando 'sem compra' manualmente, a baixa sem comprovante também fica aguardando a prestação de contas", async () => {
+    await criarFaixa("0", null, false);
+    const departamento = await criarDepartamento("ad13");
+    const tipo = await criarTipoCompra("Tipo ad13", { compradorEhSolicitante: true });
+    const solicitante = await criarUsuario("sol-ad13");
+    const campos = await criarCamposObrigatorios("ad13");
+    const rascunho = await criarSolicitacao({
+      solicitanteId: solicitante.id,
+      departamentoId: departamento.id,
+      tipoCompraId: tipo.id,
+      descricao: "Adiantamento sem compra, baixa sem comprovante",
+      valor: "500",
+      dataVencimento: adicionarDiasUteis(new Date(), 20).toISOString().slice(0, 10),
+      ...campos,
+      formaPagamento: "ADIANTAMENTO",
+      semCompra: true,
+      notaFiscalUrls: ["ad13/boleto.pdf"],
+      metodoPagamento: "BOLETO",
+      dadosPagamento: "Boleto anexo",
+      fornecedorDocumento: "12.345.678/0001-99",
+    });
+    const enviada = await enviarSolicitacao(rascunho.id);
+    const aprovada = await aprovarNivel1(enviada.id, departamento.responsavelId);
+    const financeiro = await criarUsuario("fin-ad13");
+    await testDb.usuario.update({ where: { id: financeiro.id }, data: { flagFinanceiro: true } });
+    await registrarPagamento(aprovada.id, financeiro.id, { dataPrevistaPagamento: "2026-09-30" });
+
+    const baixada = await baixarSemComprovante(aprovada.id, financeiro.id);
+
+    expect(baixada.status).toBe("AGUARDANDO_PRESTACAO_CONTAS");
+  });
+
+  it("'sem compra' com forma À vista não vira adiantamento: vai para PAGO após o comprovante", async () => {
+    await criarFaixa("0", null, false);
+    const departamento = await criarDepartamento("ad14");
+    const tipo = await criarTipoCompra("Tipo ad14", { compradorEhSolicitante: true });
+    const solicitante = await criarUsuario("sol-ad14");
+    const campos = await criarCamposObrigatorios("ad14");
+    const rascunho = await criarSolicitacao({
+      solicitanteId: solicitante.id,
+      departamentoId: departamento.id,
+      tipoCompraId: tipo.id,
+      descricao: "Sem compra à vista",
+      valor: "500",
+      dataVencimento: adicionarDiasUteis(new Date(), 20).toISOString().slice(0, 10),
+      ...campos,
+      formaPagamento: "A_VISTA",
+      semCompra: true,
+      notaFiscalUrls: ["ad14/nota.pdf"],
+      metodoPagamento: "PIX",
+      dadosPagamento: "Chave PIX: 12345678900",
+      fornecedorDocumento: "12.345.678/0001-99",
+    });
+    const enviada = await enviarSolicitacao(rascunho.id);
+    const aprovada = await aprovarNivel1(enviada.id, departamento.responsavelId);
+    expect(aprovada.compradorId).toBeNull();
+    const financeiro = await criarUsuario("fin-ad14");
+    await testDb.usuario.update({ where: { id: financeiro.id }, data: { flagFinanceiro: true } });
+    await registrarPagamento(aprovada.id, financeiro.id, { dataPrevistaPagamento: "2026-09-30" });
+
+    const paga = await confirmarComprovante(aprovada.id, financeiro.id, {
+      comprovantePagamentoUrls: ["ad14/comprovante.pdf"],
     });
 
     expect(paga.status).toBe("PAGO");
