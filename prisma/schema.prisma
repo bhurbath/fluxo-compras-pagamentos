@@ -38,6 +38,11 @@ model Usuario {
   // Lançamentos manuais do controle de fundo fixo feitos por este usuário.
   fundoFixoLancamentos FundoFixoLancamento[]
 
+  // Chamados de melhoria/problema abertos por este usuário, e os que ele
+  // respondeu (Financeiro) — ver model Chamado.
+  chamadosAbertos     Chamado[] @relation("ChamadosAbertos")
+  chamadosRespondidos Chamado[] @relation("ChamadosRespondidos")
+
   @@map("usuarios")
 }
 
@@ -500,4 +505,44 @@ model FundoFixoLancamento {
   criadoEm    DateTime @default(now())
 
   @@map("fundo_fixo_lancamentos")
+}
+
+// Chamados (/chamados): qualquer usuário pede uma melhoria ou informa um
+// problema/erro do sistema pelo botão fixo no canto da tela. O TI é avisado
+// por e-mail; o Financeiro vê todos em /chamados/log e responde com a
+// mudança feita, o que avisa o solicitante por e-mail. Ver src/lib/chamados.ts.
+enum TipoChamado {
+  MELHORIA
+  PROBLEMA
+}
+
+enum StatusChamado {
+  ABERTO
+  RESPONDIDO
+}
+
+model Chamado {
+  id        String        @id @default(cuid())
+  // Número curto para citar em conversa e no assunto do e-mail ("#12").
+  numero    Int           @unique @default(autoincrement())
+  tipo      TipoChamado
+  titulo    String
+  descricao String
+  // Caminho da tela onde o botão foi clicado (ex.: /solicitacoes/abc),
+  // para saber de onde veio o problema.
+  pagina    String?
+  status    StatusChamado @default(ABERTO)
+
+  solicitanteId String
+  solicitante   Usuario @relation("ChamadosAbertos", fields: [solicitanteId], references: [id])
+
+  resposta        String?
+  respondidoPorId String?
+  respondidoPor   Usuario?  @relation("ChamadosRespondidos", fields: [respondidoPorId], references: [id])
+  respondidoEm    DateTime?
+
+  criadoEm     DateTime @default(now())
+  atualizadoEm DateTime @updatedAt
+
+  @@map("chamados")
 }

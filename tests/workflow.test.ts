@@ -12,6 +12,7 @@ import {
   type MovimentoFundoFixo,
 } from "@/lib/fundo-fixo";
 import { solicitarRecargaFundoFixo } from "@/lib/fundo-fixo-recarga";
+import { abrirChamado, listarChamados, responderChamado } from "@/lib/chamados";
 import {
   aprovarNivel1,
   aprovarNivel2,
@@ -5511,5 +5512,79 @@ describe("montarDemonstrativoRecarga", () => {
     expect(d.saldoInicialCentavos).toBe(0);
     expect(d.saldoFinalCentavos).toBe(-5000);
     expect(d.recargaPendente).toBe(true);
+  });
+});
+
+describe("chamados de melhoria e problema", () => {
+  let fake: FakeEmailSender;
+
+  beforeEach(async () => {
+    await resetDb();
+    fake = new FakeEmailSender();
+    setEmailSender(fake);
+    delete process.env.EMAIL_CHAMADOS;
+  });
+
+  it("abre o chamado, avisa o TI e escapa o texto digitado no e-mail", async () => {
+    const usuario = await criarUsuario("ch1");
+
+    const chamado = await abrirChamado(
+      {
+        tipo: "PROBLEMA",
+        titulo: "Erro <b>ao anexar</b>",
+        descricao: "Clico em enviar e aparece <script>alert(1)</script>",
+        pagina: "/solicitacoes/abc?erro=x",
+      },
+      usuario
+    );
+
+    expect(chamado.status).toBe("ABERTO");
+    expect(chamado.numero).toBeGreaterThan(0);
+    expect(chamado.pagina).toBe("/solicitacoes/abc");
+    expect(fake.sent).toHaveLength(1);
+    expect(fake.sent[0].to).toBe("ti@aromarketing.com.br");
+    expect(fake.sent[0].subject).toContain(`#${chamado.numero}`);
+    expect(fake.sent[0].html).toContain("&lt;script&gt;");
+    expect(fake.sent[0].html).not.toContain("<script>");
+    expect(fake.sent[0].html).not.toContain("<b>ao anexar</b>");
+  });
+
+  it("recusa tipo inválido, título vazio e página fora do sistema", async () => {
+    const usuario = await criarUsuario("ch2");
+    const base = { tipo: "MELHORIA", titulo: "Filtro novo", descricao: "Seria útil." };
+
+    await expect(abrirChamado({ ...base, tipo: "OUTRO" }, usuario)).rejects.toThrow(/melhoria ou um problema/);
+    await expect(abrirChamado({ ...base, titulo: "  " }, usuario)).rejects.toThrow(/título/);
+    const externo = await abrirChamado({ ...base, pagina: "https://outro-site.com/x" }, usuario);
+    expect(externo.pagina).toBeNull();
+  });
+
+  it("só o Financeiro responde; a resposta vai por e-mail para quem abriu", async () => {
+    const solicitante = await criarUsuario("ch3");
+    const financeiroBase = await criarUsuario("ch3-fin");
+    const financeiro = await testDb.usuario.update({
+      where: { id: financeiroBase.id },
+      data: { flagFinanceiro: true },
+    });
+    const chamado = await abrirChamado(
+      { tipo: "MELHORIA", titulo: "Exportar em Excel", descricao: "Hoje só sai CSV." },
+      solicitante
+    );
+    fake.sent = [];
+
+    await expect(responderChamado(chamado.id, "Feito", solicitante)).rejects.toThrow(/Financeiro/);
+
+    const respondido = await responderChamado(chamado.id, "Feito: o CSV abre direto no Excel.", financeiro);
+    expect(respondido.status).toBe("RESPONDIDO");
+    expect(respondido.respondidoPorId).toBe(financeiro.id);
+    expect(fake.sent.map((m) => m.to)).toEqual([solicitante.email]);
+    expect(fake.sent[0].html).toContain("o CSV abre direto no Excel");
+
+    const outro = await abrirChamado(
+      { tipo: "PROBLEMA", titulo: "Lentidão", descricao: "Demora para abrir." },
+      solicitante
+    );
+    const lista = await listarChamados();
+    expect(lista.map((c) => c.id)).toEqual([outro.id, chamado.id]);
   });
 });

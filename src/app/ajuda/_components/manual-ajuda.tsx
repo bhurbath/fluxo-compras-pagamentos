@@ -578,6 +578,16 @@ export function ManualAjuda() {
           </Secao>
 
           <Secao id="duvidas" titulo="Dúvidas e problemas comuns">
+            <Duvida pergunta="Encontrei um erro ou tenho uma sugestão de melhoria.">
+              <p>
+                Clique no botão <strong>&quot;Melhoria ou problema?&quot;</strong>, no canto inferior
+                direito de qualquer tela. Escolha se é um problema ou uma melhoria, dê um título e
+                descreva o que aconteceu. Se apareceu um &quot;Código do erro&quot;, copie para a
+                descrição. O TI é avisado na hora, e você recebe um e-mail quando houver retorno.
+                Acompanhe em <strong>Meus chamados</strong>, na página inicial. O Financeiro vê
+                todos os chamados e responde pelo <strong>Log de chamados</strong>.
+              </p>
+            </Duvida>
             <Duvida pergunta="Aparece “Nenhuma faixa de alçada cadastrada cobre esse valor”.">
               <p>
                 O valor não está em nenhuma faixa de alçada. Avise o Financeiro para cadastrar a
