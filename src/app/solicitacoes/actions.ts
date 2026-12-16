@@ -661,11 +661,19 @@ export const reenviarParaPagamentoAction = comUsuarioAutenticado(
 
 // Terceira etapa do adiantamento em "Compras pelo solicitante" (ver
 // submeterPrestacaoContasAdiantamento em workflow.ts) — o comprador
-// designado (= o próprio solicitante) anexa a documentação de baixa. Aceita
-// mais de um arquivo, mesma convenção de lerArquivos acima.
+// designado (= o próprio solicitante) anexa a documentação de baixa e, se
+// marcar "Há saldo a pagar", programa o pagamento do saldo. Aceita mais de
+// um arquivo, mesma convenção de lerArquivos acima.
 export const submeterPrestacaoContasAdiantamentoAction = comUsuarioAutenticado(
   async (usuario, id: string, formData: FormData) => {
     try {
+      const temSaldo = formData.get("temSaldo") === "on";
+      const campos = lerCampos(formData, [
+        "valorSaldo",
+        "saldoDataVencimento",
+        "saldoMetodoPagamento",
+        "saldoDadosPagamento",
+      ]);
       const documentacaoBaixaAdiantamentoUrls = await lerArquivos(
         formData,
         "documentacaoBaixa",
@@ -673,6 +681,14 @@ export const submeterPrestacaoContasAdiantamentoAction = comUsuarioAutenticado(
       );
       await submeterPrestacaoContasAdiantamento(id, usuario.id, {
         documentacaoBaixaAdiantamentoUrls,
+        saldo: temSaldo
+          ? {
+              valor: campos.valorSaldo,
+              dataVencimento: campos.saldoDataVencimento,
+              metodoPagamento: (campos.saldoMetodoPagamento || null) as MetodoPagamento | null,
+              dadosPagamento: campos.saldoDadosPagamento || null,
+            }
+          : null,
       });
     } catch (error) {
       redirectComErro(`/solicitacoes/${id}`, toFriendlyError(error));

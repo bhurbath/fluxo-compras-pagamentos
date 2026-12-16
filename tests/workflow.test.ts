@@ -35,6 +35,8 @@ import {
   listarPendentesComprador,
   listarPendentesComprovante,
   listarPendentesConfirmacaoBaixa,
+  listarPendentesPagamentoSaldo,
+  pagarSaldoAdiantamento,
   listarPendentesDesignacaoComprador,
   listarPendentesNivel1,
   listarPendentesNivel2,
@@ -3578,6 +3580,112 @@ describe("workflow: adiantamento em Compras pelo solicitante", () => {
 
     const pendentesConfirmacaoBaixa = await listarPendentesConfirmacaoBaixa();
     expect(pendentesConfirmacaoBaixa.map((s) => s.id)).toContain(solicitacao.id);
+  });
+
+  describe("saldo do adiantamento", () => {
+    const saldoValido = {
+      valor: "950",
+      dataVencimento: "2027-01-10",
+      metodoPagamento: "PIX" as "PIX" | "BOLETO" | null,
+      dadosPagamento: "Chave PIX: 12.345.678/0001-99",
+    };
+
+    it("com saldo, a baixa vai para AGUARDANDO_PAGAMENTO_SALDO e o pagamento do saldo conclui em PAGO", async () => {
+      const { solicitacao, solicitante, financeiro } =
+        await criarSolicitacaoAdiantamentoAguardandoPrestacaoContas("sd1");
+
+      const enviada = await submeterPrestacaoContasAdiantamento(solicitacao.id, solicitante.id, {
+        documentacaoBaixaAdiantamentoUrls: ["sd1/nota.pdf"],
+        saldo: saldoValido,
+      });
+      expect(enviada.status).toBe("AGUARDANDO_CONFIRMACAO_BAIXA");
+      expect(enviada.valorSaldo?.toString()).toBe("950");
+      expect(enviada.saldoMetodoPagamento).toBe("PIX");
+      // valor continua sendo o adiantamento aprovado.
+      expect(enviada.valor.toString()).toBe("500");
+
+      const baixada = await confirmarBaixaAdiantamento(solicitacao.id, financeiro.id);
+      expect(baixada.status).toBe("AGUARDANDO_PAGAMENTO_SALDO");
+      const pendentes = await listarPendentesPagamentoSaldo();
+      expect(pendentes.map((s) => s.id)).toContain(solicitacao.id);
+
+      const enviarSpy = vi.spyOn(fake, "send");
+      enviarSpy.mockClear();
+      const paga = await pagarSaldoAdiantamento(solicitacao.id, financeiro.id, {
+        saldoComprovanteUrls: ["sd1/comprovante-saldo.pdf"],
+      });
+      expect(paga.status).toBe("PAGO");
+      expect(paga.saldoComprovanteUrls).toEqual(["sd1/comprovante-saldo.pdf"]);
+      expect(enviarSpy).toHaveBeenCalledWith(expect.objectContaining({ to: solicitante.email }));
+
+      const historico = await testDb.solicitacaoHistorico.findMany({
+        where: { solicitacaoId: solicitacao.id },
+        orderBy: { criadoEm: "asc" },
+      });
+      const eventos = historico.map((h) => h.evento);
+      expect(eventos.slice(-3)).toEqual([
+        "prestacao_contas_adiantamento_enviada",
+        "baixa_confirmada_saldo_pendente",
+        "pago",
+      ]);
+      // Um único "pago": é ele que fecha o ciclo no SLA.
+      expect(eventos.filter((e) => e === "pago")).toHaveLength(1);
+    });
+
+    it("sem saldo, a baixa continua concluindo em PAGO", async () => {
+      const { solicitacao, financeiro } =
+        await criarSolicitacaoAdiantamentoAguardandoConfirmacaoBaixa("sd2");
+
+      expect(solicitacao.valorSaldo).toBeNull();
+      const paga = await confirmarBaixaAdiantamento(solicitacao.id, financeiro.id);
+      expect(paga.status).toBe("PAGO");
+    });
+
+    it("valida os dados do saldo", async () => {
+      const { solicitacao, solicitante } =
+        await criarSolicitacaoAdiantamentoAguardandoPrestacaoContas("sd3");
+      const enviar = (saldo: Partial<typeof saldoValido>) =>
+        submeterPrestacaoContasAdiantamento(solicitacao.id, solicitante.id, {
+          documentacaoBaixaAdiantamentoUrls: ["sd3/nota.pdf"],
+          saldo: { ...saldoValido, ...saldo },
+        });
+
+      await expect(enviar({ valor: "0" })).rejects.toThrow(/maior que zero/);
+      await expect(enviar({ valor: "abc" })).rejects.toThrow(/número válido/);
+      await expect(enviar({ dataVencimento: "" })).rejects.toThrow(/vencimento/);
+      await expect(enviar({ metodoPagamento: null })).rejects.toThrow(/método/);
+      await expect(enviar({ dadosPagamento: "" })).rejects.toThrow(/dados de pagamento/);
+
+      // Boleto dispensa os dados (o boleto vai anexado com a NF).
+      const comBoleto = await enviar({ metodoPagamento: "BOLETO", dadosPagamento: "" });
+      expect(comBoleto.status).toBe("AGUARDANDO_CONFIRMACAO_BAIXA");
+      expect(comBoleto.saldoDadosPagamento).toBeNull();
+    });
+
+    it("pagarSaldoAdiantamento exige Financeiro, o status certo e aceita baixa sem comprovante", async () => {
+      const { solicitacao, solicitante, financeiro } =
+        await criarSolicitacaoAdiantamentoAguardandoPrestacaoContas("sd4");
+      await submeterPrestacaoContasAdiantamento(solicitacao.id, solicitante.id, {
+        documentacaoBaixaAdiantamentoUrls: ["sd4/nota.pdf"],
+        saldo: saldoValido,
+      });
+
+      // Antes da baixa confirmada, ainda não dá para pagar o saldo.
+      await expect(
+        pagarSaldoAdiantamento(solicitacao.id, financeiro.id, { saldoComprovanteUrls: [] })
+      ).rejects.toThrow();
+
+      await confirmarBaixaAdiantamento(solicitacao.id, financeiro.id);
+      await expect(
+        pagarSaldoAdiantamento(solicitacao.id, solicitante.id, { saldoComprovanteUrls: [] })
+      ).rejects.toThrow();
+
+      const paga = await pagarSaldoAdiantamento(solicitacao.id, financeiro.id, {
+        saldoComprovanteUrls: [],
+      });
+      expect(paga.status).toBe("PAGO");
+      expect(paga.saldoComprovanteUrls).toEqual([]);
+    });
   });
 });
 

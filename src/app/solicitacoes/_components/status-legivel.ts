@@ -13,6 +13,7 @@ export const STATUS_LEGIVEL: Record<string, string> = {
   AGUARDANDO_COMPROVANTE: "Aguardando comprovante",
   AGUARDANDO_PRESTACAO_CONTAS: "Aguardando prestação de contas",
   AGUARDANDO_CONFIRMACAO_BAIXA: "Aguardando confirmação da baixa",
+  AGUARDANDO_PAGAMENTO_SALDO: "Aguardando pagamento do saldo",
   PAGO: "Pago",
   CANCELADO: "Cancelado",
 };
@@ -31,6 +32,7 @@ export const STATUS_TONE: Record<string, "progress" | "success" | "danger" | und
   AGUARDANDO_COMPROVANTE: "progress",
   AGUARDANDO_PRESTACAO_CONTAS: "progress",
   AGUARDANDO_CONFIRMACAO_BAIXA: "progress",
+  AGUARDANDO_PAGAMENTO_SALDO: "progress",
   PAGO: "success",
   CANCELADO: "danger",
 };

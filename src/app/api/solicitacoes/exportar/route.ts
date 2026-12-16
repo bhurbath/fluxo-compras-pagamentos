@@ -74,6 +74,10 @@ export async function GET(request: NextRequest) {
   const cabecalho = [
     "Descrição",
     "Valor",
+    // Só preenchidos no adiantamento com saldo (ver Solicitacao.valorSaldo):
+    // Valor continua sendo o adiantamento aprovado.
+    "Saldo",
+    "Valor total",
     "Departamento",
     "Tipo de compra",
     "Solicitante",
@@ -91,6 +95,8 @@ export async function GET(request: NextRequest) {
     return [
       s.descricao,
       formatarReais(s.valor),
+      s.valorSaldo ? formatarReais(s.valorSaldo) : "",
+      formatarReais(s.valorSaldo ? s.valor.add(s.valorSaldo) : s.valor),
       s.departamento.nome,
       s.tipoCompra.nome,
       s.solicitante.nome,

@@ -17,6 +17,7 @@ export function DetalhesSolicitacao({
   comprovantePagamentoUrlsAssinadas,
   cotacaoUrlsAssinadas,
   documentacaoBaixaAdiantamentoUrlsAssinadas,
+  saldoComprovanteUrlsAssinadas,
 }: {
   solicitacao: NonNullable<Awaited<ReturnType<typeof obterSolicitacao>>>;
   // URLs temporárias (Supabase Storage é privado) para baixar os anexos,
@@ -33,6 +34,8 @@ export function DetalhesSolicitacao({
   comprovantePagamentoUrlsAssinadas?: (string | null)[];
   cotacaoUrlsAssinadas?: (string | null)[];
   documentacaoBaixaAdiantamentoUrlsAssinadas?: (string | null)[];
+  // Mesma convenção, para solicitacao.saldoComprovanteUrls.
+  saldoComprovanteUrlsAssinadas?: (string | null)[];
 }) {
   return (
     <>
@@ -351,6 +354,66 @@ export function DetalhesSolicitacao({
                         {solicitacao.documentacaoBaixaAdiantamentoUrls.length > 1
                           ? ` ${indice + 1}`
                           : ""}
+                      </a>
+                    ) : (
+                      "Link indisponível no momento — atualize a página."
+                    )}
+                  </span>
+                );
+              })}
+            </dd>
+          </div>
+        )}
+        {solicitacao.valorSaldo && (
+          <>
+            <div>
+              <dt className="muted">Saldo a pagar</dt>
+              <dd>{formatarReais(solicitacao.valorSaldo)}</dd>
+            </div>
+            <div>
+              <dt className="muted">Valor total (adiantamento + saldo)</dt>
+              <dd>{formatarReais(solicitacao.valor.add(solicitacao.valorSaldo))}</dd>
+            </div>
+            {solicitacao.saldoDataVencimento && (
+              <div>
+                <dt className="muted">Vencimento do saldo</dt>
+                <dd>{formatarDataCalendario(solicitacao.saldoDataVencimento)}</dd>
+              </div>
+            )}
+            {solicitacao.saldoMetodoPagamento && (
+              <div>
+                <dt className="muted">Método de pagamento do saldo</dt>
+                <dd>
+                  {METODO_PAGAMENTO_LEGIVEL[solicitacao.saldoMetodoPagamento] ??
+                    solicitacao.saldoMetodoPagamento}
+                </dd>
+              </div>
+            )}
+            {solicitacao.saldoDadosPagamento && (
+              <div>
+                <dt className="muted">Dados de pagamento do saldo</dt>
+                <dd>{solicitacao.saldoDadosPagamento}</dd>
+              </div>
+            )}
+          </>
+        )}
+        {solicitacao.saldoComprovanteUrls.length > 0 && (
+          <div>
+            <dt className="muted">Comprovante do pagamento do saldo</dt>
+            <dd className="flex flex-col gap-1">
+              {solicitacao.saldoComprovanteUrls.map((_url, indice) => {
+                const urlAssinada = saldoComprovanteUrlsAssinadas?.[indice];
+                return (
+                  <span key={indice}>
+                    {urlAssinada ? (
+                      <a
+                        href={urlAssinada}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="link"
+                      >
+                        Baixar comprovante do saldo
+                        {solicitacao.saldoComprovanteUrls.length > 1 ? ` ${indice + 1}` : ""}
                       </a>
                     ) : (
                       "Link indisponível no momento — atualize a página."

@@ -5,6 +5,7 @@ import {
   listarPendentesComprador,
   listarPendentesComprovante,
   listarPendentesConfirmacaoBaixa,
+  listarPendentesPagamentoSaldo,
   listarPendentesDesignacaoComprador,
   listarPendentesNivel1,
   listarPendentesNivel2,
@@ -28,14 +29,16 @@ export default async function AprovacoesPage() {
     pendentesPagamento,
     pendentesComprovante,
     pendentesConfirmacaoBaixa,
+    pendentesPagamentoSaldo,
   ] = usuario.flagFinanceiro
     ? await Promise.all([
         listarPendentesDesignacaoComprador(),
         listarPendentesPagamento(),
         listarPendentesComprovante(),
         listarPendentesConfirmacaoBaixa(),
+        listarPendentesPagamentoSaldo(),
       ])
-    : [null, null, null, null];
+    : [null, null, null, null, null];
 
   return (
     <main className="shell">
@@ -89,6 +92,14 @@ export default async function AprovacoesPage() {
             titulo="Confirmar baixa de adiantamento (Financeiro)"
             itens={pendentesConfirmacaoBaixa}
             vazioMensagem="Nenhuma solicitação aguardando confirmação de baixa de adiantamento."
+          />
+        )}
+
+        {pendentesPagamentoSaldo && (
+          <TabelaSolicitacoes
+            titulo="Pagar saldo de adiantamento (Financeiro)"
+            itens={pendentesPagamentoSaldo}
+            vazioMensagem="Nenhum saldo de adiantamento aguardando pagamento."
           />
         )}
 

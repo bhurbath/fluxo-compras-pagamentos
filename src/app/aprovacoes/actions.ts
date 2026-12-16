@@ -14,6 +14,7 @@ import {
   confirmarComprovante,
   DIAS_VALIDADE_LINK_COMPROVANTE,
   designarCompradorManualmente,
+  pagarSaldoAdiantamento,
   registrarPagamento,
   recusarPagamento,
   rejeitar,
@@ -161,6 +162,28 @@ export const confirmarBaixaAdiantamentoAction = withFinanceiro(
   async (usuario, id: string, _formData: FormData) => {
     try {
       await confirmarBaixaAdiantamento(id, usuario.id);
+    } catch (error) {
+      redirectComErro(`/solicitacoes/${id}`, toFriendlyError(error));
+    }
+
+    redirect(`/solicitacoes/${id}`);
+  }
+);
+
+// Pagamento do saldo do adiantamento (ver pagarSaldoAdiantamento em
+// workflow.ts). Comprovante opcional: sem arquivo, é a baixa do saldo sem
+// comprovante — o painel deixa isso explícito.
+export const pagarSaldoAdiantamentoAction = withFinanceiro(
+  async (usuario, id: string, formData: FormData) => {
+    const comprovantes = formData
+      .getAll("comprovanteSaldo")
+      .filter((valor): valor is File => valor instanceof File && valor.size > 0);
+
+    try {
+      const saldoComprovanteUrls = await Promise.all(
+        comprovantes.map((arquivo) => uploadAnexo(arquivo, id))
+      );
+      await pagarSaldoAdiantamento(id, usuario.id, { saldoComprovanteUrls });
     } catch (error) {
       redirectComErro(`/solicitacoes/${id}`, toFriendlyError(error));
     }

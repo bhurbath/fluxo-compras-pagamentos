@@ -233,6 +233,10 @@ export function ManualAjuda() {
                       Com forma de pagamento <strong>Adiantamento</strong>, depois da aprovação vai
                       direto ao Financeiro; depois do pagamento você envia a documentação de baixa
                       (notas, recibos) em &quot;Anexar documentação de baixa do adiantamento&quot;.
+                      Se o adiantamento foi só uma parte (ex.: 50% de sinal), marque{" "}
+                      <strong>&quot;Há saldo a pagar&quot;</strong> e informe o valor, o vencimento
+                      e o método de pagamento do saldo; o Financeiro paga o saldo na mesma
+                      solicitação, sem nova aprovação.
                     </td>
                   </tr>
                   <tr>
@@ -391,8 +395,8 @@ export function ManualAjuda() {
             <h3 className="ajuda-subtitulo">Fila do dia a dia</h3>
             <p>
               Em <strong>&quot;Pendentes de mim&quot;</strong> aparecem as seções do Financeiro:
-              designação de comprador, aprovação de pagamento, confirmar comprovante e confirmar
-              baixa de adiantamento.
+              designação de comprador, aprovação de pagamento, confirmar comprovante, confirmar
+              baixa de adiantamento e pagar saldo de adiantamento.
             </p>
             <ul>
               <li>
@@ -420,6 +424,14 @@ export function ManualAjuda() {
               <li>
                 <strong>Baixa de adiantamento:</strong> depois que o solicitante envia a
                 documentação, confira e clique em <strong>&quot;Confirmar baixa&quot;</strong>.
+                Se ele informou um saldo a pagar, a solicitação vai para{" "}
+                <strong>Aguardando pagamento do saldo</strong>.
+              </li>
+              <li>
+                <strong>Saldo de adiantamento:</strong> valor, vencimento e dados do saldo aparecem
+                nos detalhes. Depois de pagar, anexe o comprovante e clique em{" "}
+                <strong>&quot;Registrar pagamento do saldo&quot;</strong> (sem arquivo, é baixa sem
+                comprovante).
               </li>
             </ul>
 
@@ -549,6 +561,10 @@ export function ManualAjuda() {
                   <tr>
                     <td>Aguardando confirmação da baixa</td>
                     <td>Com o Financeiro, para conferir a documentação do adiantamento.</td>
+                  </tr>
+                  <tr>
+                    <td>Aguardando pagamento do saldo</td>
+                    <td>Baixa confirmada; o Financeiro vai pagar o saldo informado pelo solicitante.</td>
                   </tr>
                   <tr>
                     <td>Pago</td>

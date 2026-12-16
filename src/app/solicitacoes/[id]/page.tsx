@@ -8,6 +8,7 @@ import {
   confirmarBaixaAdiantamentoAction,
   confirmarComprovanteAction,
   designarCompradorManualmenteAction,
+  pagarSaldoAdiantamentoAction,
   registrarPagamentoAction,
   recusarPagamentoAction,
   rejeitarAction,
@@ -37,6 +38,7 @@ import { PainelRegistrarPagamento } from "../_components/painel-registrar-pagame
 import { PainelConfirmarComprovante } from "../_components/painel-confirmar-comprovante";
 import { PainelPrestacaoContasAdiantamento } from "../_components/painel-prestacao-contas-adiantamento";
 import { PainelConfirmarBaixaAdiantamento } from "../_components/painel-confirmar-baixa-adiantamento";
+import { PainelPagarSaldoAdiantamento } from "../_components/painel-pagar-saldo-adiantamento";
 import { ErroMensagem } from "@/app/_components/erro-mensagem";
 import { getUsuarioAutenticado } from "@/lib/require-usuario";
 import {
@@ -177,6 +179,12 @@ export default async function SolicitacaoDetalhePage({
     solicitacao.status === StatusSolicitacao.AGUARDANDO_CONFIRMACAO_BAIXA &&
     usuario.flagFinanceiro;
 
+  // Depois da baixa, quando o solicitante programou um saldo (ver
+  // pagarSaldoAdiantamento em workflow.ts) — só o Financeiro paga.
+  const podePagarSaldoAdiantamento =
+    solicitacao.status === StatusSolicitacao.AGUARDANDO_PAGAMENTO_SALDO &&
+    usuario.flagFinanceiro;
+
   // Só busca as listas dos dropdowns quando alguma seção de edição vai
   // efetivamente aparecer (rejeitada OU rascunho) — evita 6 consultas
   // desnecessárias em toda visualização de uma solicitação que não está em
@@ -209,11 +217,13 @@ export default async function SolicitacaoDetalhePage({
     comprovantePagamentoUrlsAssinadas,
     cotacaoUrlsAssinadas,
     documentacaoBaixaAdiantamentoUrlsAssinadas,
+    saldoComprovanteUrlsAssinadas,
   ] = await Promise.all([
     Promise.all(solicitacao.notaFiscalUrls.map((url) => gerarUrlAssinada(url))),
     Promise.all(solicitacao.comprovantePagamentoUrls.map((url) => gerarUrlAssinada(url))),
     Promise.all(solicitacao.cotacaoUrls.map((url) => gerarUrlAssinada(url))),
     Promise.all(solicitacao.documentacaoBaixaAdiantamentoUrls.map((url) => gerarUrlAssinada(url))),
+    Promise.all(solicitacao.saldoComprovanteUrls.map((url) => gerarUrlAssinada(url))),
   ]);
 
   return (
@@ -230,6 +240,7 @@ export default async function SolicitacaoDetalhePage({
             comprovantePagamentoUrlsAssinadas={comprovantePagamentoUrlsAssinadas}
             cotacaoUrlsAssinadas={cotacaoUrlsAssinadas}
             documentacaoBaixaAdiantamentoUrlsAssinadas={documentacaoBaixaAdiantamentoUrlsAssinadas}
+            saldoComprovanteUrlsAssinadas={saldoComprovanteUrlsAssinadas}
           />
 
           {solicitacao.solicitanteId === usuario.id && (
@@ -403,6 +414,13 @@ export default async function SolicitacaoDetalhePage({
           <PainelConfirmarBaixaAdiantamento
             solicitacaoId={solicitacao.id}
             action={confirmarBaixaAdiantamentoAction}
+          />
+        )}
+
+        {podePagarSaldoAdiantamento && (
+          <PainelPagarSaldoAdiantamento
+            solicitacaoId={solicitacao.id}
+            action={pagarSaldoAdiantamentoAction}
           />
         )}
 

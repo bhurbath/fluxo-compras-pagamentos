@@ -46,6 +46,10 @@ const EVENTO_PARA_CATEGORIA: Record<string, CategoriaSla | null> = {
   comprovante_anexado: "compradorPrestarContas",
   baixa_sem_comprovante: "compradorPrestarContas",
   prestacao_contas_adiantamento_enviada: "financeiroConfirmarBaixa",
+  // A espera até pagar o saldo é ditada pelo vencimento combinado com o
+  // fornecedor, não por demora de alguém — contá-la a uma fila distorceria o
+  // SLA.
+  baixa_confirmada_saldo_pendente: null,
   pago: null,
 };
 
@@ -486,6 +490,7 @@ export function donoAtual(
     case StatusSolicitacao.AGUARDANDO_PAGAMENTO:
     case StatusSolicitacao.AGUARDANDO_COMPROVANTE:
     case StatusSolicitacao.AGUARDANDO_CONFIRMACAO_BAIXA:
+    case StatusSolicitacao.AGUARDANDO_PAGAMENTO_SALDO:
       return "financeiro";
     case StatusSolicitacao.AGUARDANDO_PRESTACAO_CONTAS:
     case StatusSolicitacao.PAGAMENTO_RECUSADO:

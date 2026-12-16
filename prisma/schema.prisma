@@ -330,6 +330,12 @@ enum StatusSolicitacao {
   // faltando só o Financeiro revisar e confirmar a baixa do adiantamento
   // (ver confirmarBaixaAdiantamento) — só então a solicitação vai para PAGO.
   AGUARDANDO_CONFIRMACAO_BAIXA
+  // Sequência de AGUARDANDO_CONFIRMACAO_BAIXA quando o solicitante, ao
+  // anexar a NF, programou o pagamento de um saldo (ex.: adiantamento de 50%
+  // e os outros 50% contra a nota) — ver Solicitacao.valorSaldo. O
+  // Financeiro já confirmou a baixa e falta pagar o saldo (ver
+  // pagarSaldoAdiantamento em workflow.ts); só então vai para PAGO.
+  AGUARDANDO_PAGAMENTO_SALDO
   PAGO
   // Terminal, alternativo a PAGO — quem poderia corrigir e reenviar uma
   // solicitação REJEITADA ou com PAGAMENTO_RECUSADO desiste em vez disso
@@ -462,6 +468,17 @@ model Solicitacao {
   // submeterPrestacaoContasAdiantamento em workflow.ts). Vazio para
   // qualquer outro caso.
   documentacaoBaixaAdiantamentoUrls String[] @default([])
+  // Saldo do adiantamento (ver StatusSolicitacao.AGUARDANDO_PAGAMENTO_SALDO):
+  // informado pelo solicitante junto com a documentação de baixa, quando o
+  // adiantamento cobriu só parte da compra. valor (acima) continua sendo o
+  // adiantamento aprovado; o total da compra é valor + valorSaldo. O saldo
+  // não passa por nova aprovação — o Financeiro confere na baixa. Todos
+  // nulos/vazios quando não há saldo.
+  valorSaldo           Decimal?         @db.Decimal(12, 2)
+  saldoDataVencimento  DateTime?
+  saldoMetodoPagamento MetodoPagamento?
+  saldoDadosPagamento  String?
+  saldoComprovanteUrls String[]         @default([])
   motivoRejeicao          String?
   motivoRecusaPagamento   String?
 

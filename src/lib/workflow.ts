@@ -1944,6 +1944,16 @@ export async function listarPendentesConfirmacaoBaixa() {
   });
 }
 
+// Fila do pagamento do saldo do adiantamento (ver pagarSaldoAdiantamento) —
+// vencimento mais próximo primeiro, já que é ele que define a urgência.
+export async function listarPendentesPagamentoSaldo() {
+  return getDb().solicitacao.findMany({
+    where: { status: StatusSolicitacao.AGUARDANDO_PAGAMENTO_SALDO },
+    include: { solicitante: true, departamento: true },
+    orderBy: [{ saldoDataVencimento: "asc" }, { criadoEm: "asc" }],
+  });
+}
+
 export async function recusarPagamento(id: string, atorId: string, motivo: string) {
   const motivoTrim = motivo.trim();
   if (!motivoTrim) {
@@ -2266,13 +2276,56 @@ export type SubmeterPrestacaoContasAdiantamentoInput = {
   // Um ou mais caminhos no bucket de Storage — mesma convenção de
   // ConfirmarComprovanteInput.comprovantePagamentoUrls.
   documentacaoBaixaAdiantamentoUrls: string[];
+  // Opcional: quando o adiantamento cobriu só parte da compra (ex.: 50% de
+  // sinal), o solicitante programa aqui o pagamento do saldo contra a NF —
+  // ver Solicitacao.valorSaldo no schema. Ausente/null = não há saldo.
+  saldo?: {
+    valor: string;
+    dataVencimento: string;
+    metodoPagamento: MetodoPagamento | null;
+    dadosPagamento?: string | null;
+  } | null;
 };
+
+// PIX e TED precisam de chave/conta para o Financeiro pagar; boleto vem
+// anexado junto com a NF, e cartão/dinheiro não têm dado a informar.
+const METODOS_SALDO_EXIGEM_DADOS: MetodoPagamento[] = [MetodoPagamento.PIX, MetodoPagamento.TED];
+
+function validarSaldo(saldo: NonNullable<SubmeterPrestacaoContasAdiantamentoInput["saldo"]>) {
+  const valor = paraDecimal(saldo.valor?.trim() ?? "", "O valor do saldo");
+  if (valor.lte(0)) {
+    throw new Error("O valor do saldo precisa ser maior que zero.");
+  }
+  const dataVencimentoTrim = saldo.dataVencimento?.trim();
+  if (!dataVencimentoTrim) {
+    throw new Error("A data de vencimento do saldo é obrigatória.");
+  }
+  const dataVencimento = new Date(dataVencimentoTrim);
+  if (Number.isNaN(dataVencimento.getTime())) {
+    throw new Error("A data de vencimento do saldo é inválida.");
+  }
+  const metodoPagamento = saldo.metodoPagamento;
+  if (!metodoPagamento || !Object.values(MetodoPagamento).includes(metodoPagamento)) {
+    throw new Error("O método de pagamento do saldo é obrigatório.");
+  }
+  const dadosPagamento = saldo.dadosPagamento?.trim() || null;
+  if (!dadosPagamento && METODOS_SALDO_EXIGEM_DADOS.includes(metodoPagamento)) {
+    throw new Error("Informe os dados de pagamento do saldo (chave PIX ou conta).");
+  }
+  return {
+    valorSaldo: valor,
+    saldoDataVencimento: dataVencimento,
+    saldoMetodoPagamento: metodoPagamento,
+    saldoDadosPagamento: dadosPagamento,
+  };
+}
 
 // Terceira etapa, exclusiva do adiantamento em "Compras pelo solicitante"
 // (ver confirmarComprovante acima) — o comprador designado (= o próprio
 // solicitante) anexa a documentação que comprova como o adiantamento foi
-// usado. Só o Financeiro confirma a baixa depois (confirmarBaixaAdiantamento,
-// abaixo) — anexar aqui não conclui o fluxo sozinho.
+// usado e, se houver, programa o pagamento do saldo. Só o Financeiro
+// confirma a baixa depois (confirmarBaixaAdiantamento, abaixo) — anexar aqui
+// não conclui o fluxo sozinho.
 export async function submeterPrestacaoContasAdiantamento(
   id: string,
   atorId: string,
@@ -2284,6 +2337,7 @@ export async function submeterPrestacaoContasAdiantamento(
   if (documentacaoBaixaAdiantamentoUrls.length === 0) {
     throw new Error("A documentação de baixa do adiantamento é obrigatória.");
   }
+  const dadosSaldo = input.saldo ? validarSaldo(input.saldo) : null;
 
   const solicitacao = await getDb().solicitacao.findUnique({ where: { id } });
   if (!solicitacao) {
@@ -2296,11 +2350,30 @@ export async function submeterPrestacaoContasAdiantamento(
   await atualizarStatusComGuarda(
     id,
     StatusSolicitacao.AGUARDANDO_PRESTACAO_CONTAS,
-    { status: StatusSolicitacao.AGUARDANDO_CONFIRMACAO_BAIXA, documentacaoBaixaAdiantamentoUrls },
+    {
+      status: StatusSolicitacao.AGUARDANDO_CONFIRMACAO_BAIXA,
+      documentacaoBaixaAdiantamentoUrls,
+      // Sempre grava (inclusive null) para o que foi enviado agora ser a
+      // única verdade sobre o saldo.
+      valorSaldo: dadosSaldo?.valorSaldo ?? null,
+      saldoDataVencimento: dadosSaldo?.saldoDataVencimento ?? null,
+      saldoMetodoPagamento: dadosSaldo?.saldoMetodoPagamento ?? null,
+      saldoDadosPagamento: dadosSaldo?.saldoDadosPagamento ?? null,
+    },
     "Essa solicitação já foi alterada por outra ação enquanto isso — atualize a página e tente de novo."
   );
 
-  await registrarHistorico(id, "prestacao_contas_adiantamento_enviada", atorId);
+  const textoSaldo = dadosSaldo
+    ? `Saldo a pagar: ${formatarReais(dadosSaldo.valorSaldo)}, vencimento em ` +
+      `${formatarDataCalendario(dadosSaldo.saldoDataVencimento)}.`
+    : null;
+
+  await registrarHistorico(
+    id,
+    "prestacao_contas_adiantamento_enviada",
+    atorId,
+    textoSaldo ?? undefined
+  );
 
   await notificarTodosFinanceiros(
     "Documentação de baixa de adiantamento aguardando confirmação",
@@ -2308,17 +2381,20 @@ export async function submeterPrestacaoContasAdiantamento(
       `<p>A solicitação "${solicitacao.descricao}" (${formatarReais(solicitacao.valor)}) ` +
       "teve a documentação de baixa do adiantamento anexada pelo comprador e está " +
       "aguardando a confirmação do Financeiro.</p>" +
+      (textoSaldo ? `<p>${textoSaldo} O pagamento do saldo fica liberado depois da confirmação da baixa.</p>` : "") +
       linkAcessoHtml(id)
   );
 
   return getDb().solicitacao.findUniqueOrThrow({ where: { id } });
 }
 
-// Quarta e última etapa do adiantamento em "Compras pelo solicitante" — o
+// Quarta etapa do adiantamento em "Compras pelo solicitante" — o
 // Financeiro confere a documentação de baixa enviada
 // (submeterPrestacaoContasAdiantamento, acima) e, só então, conclui o fluxo
-// (PAGO). Não é automático no upload porque a conferência da prestação de
-// contas é uma etapa de verdade, não um mero registro.
+// (PAGO) — ou, havendo saldo programado, libera o pagamento do saldo
+// (AGUARDANDO_PAGAMENTO_SALDO, ver pagarSaldoAdiantamento abaixo). Não é
+// automático no upload porque a conferência da prestação de contas é uma
+// etapa de verdade, não um mero registro.
 export async function confirmarBaixaAdiantamento(id: string, atorId: string) {
   const [, solicitacao] = await Promise.all([
     requireFinanceiroAtor(atorId, "Só o Financeiro pode confirmar a baixa do adiantamento."),
@@ -2329,6 +2405,41 @@ export async function confirmarBaixaAdiantamento(id: string, atorId: string) {
   ]);
   if (!solicitacao) {
     throw new Error("Solicitação não encontrada.");
+  }
+
+  if (solicitacao.valorSaldo) {
+    await atualizarStatusComGuarda(
+      id,
+      StatusSolicitacao.AGUARDANDO_CONFIRMACAO_BAIXA,
+      { status: StatusSolicitacao.AGUARDANDO_PAGAMENTO_SALDO },
+      "Essa solicitação já foi alterada por outra ação enquanto isso — atualize a página e tente de novo."
+    );
+
+    // Não é "pago": o ciclo (e o SLA, que fecha no evento "pago") só termina
+    // quando o saldo for pago.
+    await registrarHistorico(
+      id,
+      "baixa_confirmada_saldo_pendente",
+      atorId,
+      `Saldo a pagar: ${formatarReais(solicitacao.valorSaldo)}.`
+    );
+
+    await getEmailSender().send({
+      to: solicitacao.solicitante.email,
+      subject: "Baixa do adiantamento confirmada — saldo programado",
+      html:
+        `<p>Olá, ${solicitacao.solicitante.nome}.</p>` +
+        `<p>O Financeiro confirmou a baixa do adiantamento da sua solicitação ` +
+        `"${solicitacao.descricao}" (${formatarReais(solicitacao.valor)}). ` +
+        `O saldo de ${formatarReais(solicitacao.valorSaldo)} está programado para pagamento` +
+        (solicitacao.saldoDataVencimento
+          ? ` com vencimento em ${formatarDataCalendario(solicitacao.saldoDataVencimento)}`
+          : "") +
+        ".</p>" +
+        linkAcessoHtml(id),
+    });
+
+    return getDb().solicitacao.findUniqueOrThrow({ where: { id } });
   }
 
   await atualizarStatusComGuarda(
@@ -2347,6 +2458,68 @@ export async function confirmarBaixaAdiantamento(id: string, atorId: string) {
       `<p>Olá, ${solicitacao.solicitante.nome}.</p>` +
       `<p>O Financeiro confirmou a baixa do adiantamento da sua solicitação ` +
       `"${solicitacao.descricao}" (${formatarReais(solicitacao.valor)}). O fluxo está concluído.</p>` +
+      linkAcessoHtml(id),
+  });
+
+  return getDb().solicitacao.findUniqueOrThrow({ where: { id } });
+}
+
+export type PagarSaldoAdiantamentoInput = {
+  // Caminhos no bucket de Storage. Vazio = baixa do saldo sem comprovante
+  // (mesma ideia de baixarSemComprovante na etapa do adiantamento).
+  saldoComprovanteUrls: string[];
+};
+
+// Última etapa do adiantamento com saldo (ver confirmarBaixaAdiantamento,
+// acima): o Financeiro paga o saldo programado pelo solicitante e anexa o
+// comprovante — ou dá baixa sem ele —, concluindo o fluxo (PAGO).
+export async function pagarSaldoAdiantamento(
+  id: string,
+  atorId: string,
+  input: PagarSaldoAdiantamentoInput
+) {
+  const saldoComprovanteUrls = (input.saldoComprovanteUrls ?? [])
+    .map((url) => url.trim())
+    .filter((url) => url.length > 0);
+
+  const [, solicitacao] = await Promise.all([
+    requireFinanceiroAtor(atorId, "Só o Financeiro pode registrar o pagamento do saldo."),
+    getDb().solicitacao.findUnique({
+      where: { id },
+      include: { solicitante: true },
+    }),
+  ]);
+  if (!solicitacao) {
+    throw new Error("Solicitação não encontrada.");
+  }
+
+  await atualizarStatusComGuarda(
+    id,
+    StatusSolicitacao.AGUARDANDO_PAGAMENTO_SALDO,
+    { status: StatusSolicitacao.PAGO, saldoComprovanteUrls },
+    "Essa solicitação já foi alterada por outra ação enquanto isso — atualize a página e tente de novo."
+  );
+
+  const valorSaldoTexto = solicitacao.valorSaldo ? formatarReais(solicitacao.valorSaldo) : "";
+  await registrarHistorico(
+    id,
+    "pago",
+    atorId,
+    saldoComprovanteUrls.length > 0
+      ? `Saldo de ${valorSaldoTexto} pago, com comprovante.`
+      : `Saldo de ${valorSaldoTexto} pago, baixa sem comprovante.`
+  );
+
+  await getEmailSender().send({
+    to: solicitacao.solicitante.email,
+    subject: "Saldo do adiantamento pago",
+    html:
+      `<p>Olá, ${solicitacao.solicitante.nome}.</p>` +
+      `<p>O Financeiro pagou o saldo de ${valorSaldoTexto} da sua solicitação ` +
+      `"${solicitacao.descricao}". O fluxo está concluído.</p>` +
+      (saldoComprovanteUrls.length > 0
+        ? "<p>O comprovante está disponível na página da solicitação.</p>"
+        : "") +
       linkAcessoHtml(id),
   });
 

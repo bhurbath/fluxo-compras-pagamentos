@@ -24,4 +24,5 @@ export const EVENTO_LEGIVEL: Record<string, string> = {
   comprovante_anexado: "Comprovante do adiantamento anexado",
   baixa_sem_comprovante: "Baixa do adiantamento registrada sem comprovante",
   prestacao_contas_adiantamento_enviada: "Documentação de baixa do adiantamento enviada",
+  baixa_confirmada_saldo_pendente: "Baixa do adiantamento confirmada — saldo a pagar",
 };
