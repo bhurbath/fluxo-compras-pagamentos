@@ -4,6 +4,7 @@ import { getFinanceiroUsuario } from "@/lib/admin/guard";
 import { listarSolicitacoesParaExportar } from "@/lib/workflow";
 import { formatarReais, formatarDataHora, parseDataFiltro } from "@/lib/format";
 import { paraCsv } from "@/lib/csv";
+import { lerFiltrosConsulta } from "@/lib/filtros-consulta";
 import { STATUS_LEGIVEL } from "@/app/solicitacoes/_components/status-legivel";
 import { EVENTO_LEGIVEL } from "@/app/solicitacoes/_components/evento-legivel";
 
@@ -63,6 +64,8 @@ export async function GET(request: NextRequest) {
 
   const solicitacoes = await listarSolicitacoesParaExportar({
     departamentoId,
+    tipoCompraId: searchParams.get("tipoCompraId") || undefined,
+    ...lerFiltrosConsulta((chave) => searchParams.get(chave)),
     // Já validado contra STATUS_LEGIVEL acima — mesma fonte de verdade que
     // gera as opções do <select> em /exportar, então os dois não podem
     // divergir sobre o que é um status válido.

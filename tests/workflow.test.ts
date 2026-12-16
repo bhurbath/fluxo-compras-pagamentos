@@ -3989,6 +3989,30 @@ describe("workflow: listarSolicitacoesParaExportar", () => {
     expect(exportadas.map((s) => s.id)).toEqual([solicitacao.id]);
   });
 
+  it("filtra por empresa, trecho da descrição, do fornecedor e do nome do solicitante", async () => {
+    await criarFaixa("0", null, false);
+    const { solicitacao: alvo } = await criarSolicitacaoEnviada("exf1");
+    const { solicitacao: outra } = await criarSolicitacaoEnviada("exf2");
+    await testDb.solicitacao.update({
+      where: { id: alvo.id },
+      data: { descricao: "Chop confraternização", fornecedor: "CBR Comércio de Bebidas" },
+    });
+    await testDb.solicitacao.update({
+      where: { id: outra.id },
+      data: { descricao: "Notebook Lenovo", fornecedor: "Lenovo Tecnologia" },
+    });
+
+    const ids = async (filtros: Parameters<typeof listarSolicitacoesParaExportar>[0]) =>
+      (await listarSolicitacoesParaExportar(filtros)).map((s) => s.id);
+
+    expect(await ids({ empresaId: alvo.empresaId })).toEqual([alvo.id]);
+    expect(await ids({ descricao: "CHOP" })).toEqual([alvo.id]);
+    expect(await ids({ fornecedor: "bebidas" })).toEqual([alvo.id]);
+    expect(await ids({ solicitante: "sol-exf2" })).toEqual([outra.id]);
+    // Combinados valem juntos (E, não OU).
+    expect(await ids({ descricao: "chop", fornecedor: "lenovo" })).toEqual([]);
+  });
+
   it("inclui solicitações criadas dentro do período informado", async () => {
     await criarFaixa("0", null, false);
     const { solicitacao } = await criarSolicitacaoEnviada("ex4");

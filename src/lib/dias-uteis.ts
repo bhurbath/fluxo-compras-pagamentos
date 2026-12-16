@@ -106,3 +106,15 @@ export function msUteisEntre(inicio: Date, fim: Date): number {
   }
   return total;
 }
+
+// Se o dia de `agora`, no relógio de Brasília, é dia útil (sem fim de
+// semana nem feriado de feriadosDoAno). Usado para os alertas de aprovação
+// pendente só saírem em dia útil (ver src/lib/alertas-aprovacao.ts).
+export function ehDiaUtilBrasilia(agora: Date): boolean {
+  const diaBrasilia = new Date(agora.getTime() + DESLOCAMENTO_BRASILIA_MS);
+  const diaDaSemana = diaBrasilia.getUTCDay();
+  if (diaDaSemana === 0 || diaDaSemana === 6) {
+    return false;
+  }
+  return !feriadosDoAno(diaBrasilia.getUTCFullYear()).has(chaveDia(diaBrasilia));
+}

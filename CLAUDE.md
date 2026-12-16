@@ -20,6 +20,9 @@ Combinados com a dona do projeto. Valem para qualquer agente (Claude, Codex etc.
 - **SLA Registro Financeiro em dias úteis (nov/2026):** desconta sábados, domingos, feriados nacionais e Carnaval (segunda e terça), mais Sexta-feira Santa e Corpus Christi, calculados no código pela Páscoa (`src/lib/dias-uteis.ts`, `msUteisEntre`). Usa o horário de Brasília (UTC-3 fixo) e conta 24h por dia útil, sem horário de expediente. **Não** há cadastro de feriados (municipais/estaduais ficam de fora). As demais tabelas do SLA continuam em tempo corrido.
 - O prazo mínimo de **5 dias úteis** do vencimento em "Compras pelo solicitante" (`adicionarDiasUteis`) **continua ignorando feriados**: só fins de semana. Mudar só se a dona pedir.
 - **Links de comprovante por e-mail valem 30 dias** (`DIAS_VALIDADE_LINK_COMPROVANTE`).
+- **Saldo do adiantamento (dez/2026):** em "Compras pelo solicitante" com Adiantamento, o solicitante informa o saldo junto com a NF; o Financeiro paga na mesma solicitação, **sem nova aprovação**. `valor` continua sendo o adiantamento; tela e CSV mostram Saldo e Valor total.
+- **Lembrete de aprovação pendente (dez/2026):** após **3 dias corridos** na fila do responsável/diretor, e-mail-resumo ao aprovador com **cópia ao solicitante**, repetido **todo dia útil** (8h, cron do Vercel em `vercel.json`) até a decisão. Exige a variável `CRON_SECRET` no Vercel. Implementação: `src/lib/alertas-aprovacao.ts`.
+- **Filtros de consulta (dez/2026):** Consultar, Meu departamento e Exportar CSV filtram também por empresa e por trecho de descrição, fornecedor e nome do solicitante (`src/lib/filtros-consulta.ts`).
 
 ## Manual do sistema (`/ajuda`)
 

@@ -2,6 +2,8 @@ import Link from "next/link";
 import { AcessoRestrito } from "../admin/_components/acesso-restrito";
 import { getFinanceiroUsuario } from "@/lib/admin/guard";
 import { listarDepartamentos } from "@/lib/departamentos";
+import { listarTiposCompra } from "@/lib/tipos-compra";
+import { listarEmpresas } from "@/lib/empresa";
 import { STATUS_LEGIVEL } from "../solicitacoes/_components/status-legivel";
 
 export default async function ExportarPage() {
@@ -12,7 +14,11 @@ export default async function ExportarPage() {
     return <AcessoRestrito />;
   }
 
-  const departamentos = await listarDepartamentos();
+  const [departamentos, tiposCompra, empresas] = await Promise.all([
+    listarDepartamentos(),
+    listarTiposCompra(),
+    listarEmpresas(),
+  ]);
 
   return (
     <main className="shell">
@@ -59,6 +65,40 @@ export default async function ExportarPage() {
                   </option>
                 ))}
               </select>
+            </label>
+            <label className="field">
+              Tipo de compra
+              <select name="tipoCompraId" defaultValue="" className="input-field">
+                <option value="">Todos</option>
+                {tiposCompra.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.nome}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="field">
+              Empresa
+              <select name="empresaId" defaultValue="" className="input-field">
+                <option value="">Todas</option>
+                {empresas.map((e) => (
+                  <option key={e.id} value={e.id}>
+                    {e.nome}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="field">
+              Descrição
+              <input type="search" name="descricao" placeholder="Trecho da descrição" className="input-field" />
+            </label>
+            <label className="field">
+              Fornecedor
+              <input type="search" name="fornecedor" placeholder="Trecho do nome" className="input-field" />
+            </label>
+            <label className="field">
+              Solicitante
+              <input type="search" name="solicitante" placeholder="Trecho do nome" className="input-field" />
             </label>
             <button type="submit" className="btn-primary" style={{ marginTop: "0.25rem" }}>
               Exportar CSV

@@ -350,9 +350,17 @@ export function ManualAjuda() {
               </li>
               <li>Despesa de Pessoal, RDV e Caixa Interno nunca passam por aprovação.</li>
             </ul>
+            <h3 className="ajuda-subtitulo">Lembrete de aprovação pendente</h3>
+            <p>
+              Se uma solicitação espera a sua aprovação há <strong>3 dias</strong> ou mais (fins de
+              semana contam), você recebe às 8h um e-mail com todas as que estão paradas, e o
+              solicitante recebe uma cópia avisando que você foi lembrado. O lembrete se repete a
+              cada dia útil até você aprovar ou rejeitar.
+            </p>
             <p>
               Em <strong>&quot;Solicitações do meu departamento&quot;</strong> você acompanha tudo o
-              que foi pedido nos departamentos que gerencia, em qualquer status.
+              que foi pedido nos departamentos que gerencia, em qualquer status, e pode filtrar por
+              período, status, tipo de compra, empresa, descrição, fornecedor e solicitante.
             </p>
           </Secao>
 
@@ -439,7 +447,9 @@ export function ManualAjuda() {
             <ul>
               <li>
                 <strong>Consultar solicitações:</strong> todas as solicitações enviadas, com filtro
-                por período, departamento e status.
+                por período, departamento, status, tipo de compra e empresa. Descrição, fornecedor
+                e solicitante aceitam só um trecho do texto (ex.: &quot;chop&quot;). Os filtros
+                valem juntos; <strong>&quot;Limpar filtros&quot;</strong> volta a mostrar tudo.
               </li>
               <li>
                 <strong>Exportar solicitações:</strong> gera um arquivo CSV (abre no Excel) com os

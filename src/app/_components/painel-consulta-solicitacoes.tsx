@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { formatarReais, formatarData, formatarDataCalendario } from "@/lib/format";
+import type { FiltrosConsultaTexto } from "@/lib/filtros-consulta";
 import { STATUS_LEGIVEL } from "../solicitacoes/_components/status-legivel";
 import { StatusPill } from "../solicitacoes/_components/status-pill";
 
@@ -33,6 +34,7 @@ export function PainelConsultaSolicitacoes({
   departamentos,
   mostrarFiltroDepartamento = true,
   tiposCompra,
+  empresas,
   params,
   statusInvalido,
   dataInvalida,
@@ -44,13 +46,15 @@ export function PainelConsultaSolicitacoes({
   mostrarFiltroDepartamento?: boolean;
   // Sem a lista, o filtro por tipo de compra não aparece.
   tiposCompra?: Lista[];
+  // Sem a lista, o filtro por empresa não aparece.
+  empresas?: Lista[];
   params: {
     departamentoId?: string;
     status?: string;
     tipoCompraId?: string;
     de?: string;
     ate?: string;
-  };
+  } & FiltrosConsultaTexto;
   statusInvalido: boolean;
   dataInvalida: boolean;
   solicitacoes: SolicitacaoConsulta[];
@@ -118,9 +122,56 @@ export function PainelConsultaSolicitacoes({
             </select>
           </label>
         )}
+        {empresas && (
+          <label className="field" style={{ minWidth: "10rem" }}>
+            Empresa
+            <select name="empresaId" defaultValue={params.empresaId ?? ""} className="input-field">
+              <option value="">Todas</option>
+              {empresas.map((e) => (
+                <option key={e.id} value={e.id}>
+                  {e.nome}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        <label className="field" style={{ minWidth: "12rem" }}>
+          Descrição
+          <input
+            type="search"
+            name="descricao"
+            defaultValue={params.descricao ?? ""}
+            placeholder="Trecho da descrição"
+            className="input-field"
+          />
+        </label>
+        <label className="field" style={{ minWidth: "12rem" }}>
+          Fornecedor
+          <input
+            type="search"
+            name="fornecedor"
+            defaultValue={params.fornecedor ?? ""}
+            placeholder="Trecho do nome"
+            className="input-field"
+          />
+        </label>
+        <label className="field" style={{ minWidth: "12rem" }}>
+          Solicitante
+          <input
+            type="search"
+            name="solicitante"
+            defaultValue={params.solicitante ?? ""}
+            placeholder="Trecho do nome"
+            className="input-field"
+          />
+        </label>
         <button type="submit" className="btn-primary">
           Filtrar
         </button>
+        {/* "?" volta para a mesma tela sem nenhum filtro. */}
+        <Link href="?" className="link" style={{ alignSelf: "center" }}>
+          Limpar filtros
+        </Link>
       </form>
 
       {(statusInvalido || dataInvalida) && (

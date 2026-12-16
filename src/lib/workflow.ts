@@ -2601,6 +2601,13 @@ export type FiltrosExportacao = {
   departamentoIds?: string[];
   status?: StatusSolicitacao;
   tipoCompraId?: string;
+  empresaId?: string;
+  // Trechos de texto, sem diferenciar maiúsculas/minúsculas (ver
+  // lerFiltrosConsulta em src/lib/filtros-consulta.ts). solicitante busca
+  // pelo nome da pessoa.
+  descricao?: string;
+  fornecedor?: string;
+  solicitante?: string;
   de?: Date;
   ate?: Date;
   // A tela de consulta (/consultar) quer as mais recentes primeiro; o CSV de
@@ -2625,6 +2632,12 @@ export async function listarSolicitacoesParaExportar(filtros: FiltrosExportacao)
       departamentoId: filtros.departamentoIds ? { in: filtros.departamentoIds } : filtros.departamentoId,
       status: filtros.status,
       tipoCompraId: filtros.tipoCompraId,
+      empresaId: filtros.empresaId,
+      descricao: filtros.descricao ? { contains: filtros.descricao, mode: "insensitive" } : undefined,
+      fornecedor: filtros.fornecedor ? { contains: filtros.fornecedor, mode: "insensitive" } : undefined,
+      solicitante: filtros.solicitante
+        ? { nome: { contains: filtros.solicitante, mode: "insensitive" } }
+        : undefined,
       criadoEm: { gte: filtros.de, lte: filtros.ate },
     },
     include: {
